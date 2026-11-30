@@ -1,5 +1,22 @@
-import type { MediaSource, OpenedMedia, PlaylistItem, StreamSource } from "../model/media";
+import type {
+  AudioTrackInfo,
+  MediaSource,
+  OpenedMedia,
+  PlaylistItem,
+  StreamSource,
+} from "../model/media";
 import type { PlaybackBackend, SubtitleCueTrack } from "./backend";
+import {
+  clampGain,
+  EQ_BANDS,
+  eqLabel,
+  normalizeEq,
+  presetFor,
+  presetGains,
+  type EqPresetId,
+  type EqSettings,
+} from "./equalizer";
+import { loadEq, saveEq } from "./eq-store";
 import { chapterAt, parseChapters, type Chapter } from "./chapters";
 import { describeMediaError, describeUnsupported, droppedAudioNote } from "./errors";
 import { clampRate, formatRate, stepRate } from "./rates";
@@ -8,6 +25,14 @@ import type { ShortcutAction } from "./shortcuts";
 import { clampSubtitleDelay, formatSubtitleDelay, shiftVtt, srtToVtt } from "./subtitles";
 import { clamp01, clampTime, formatTime } from "./time";
 import { initialState, type FlashEffect, type PlayerState } from "./state";
+import {
+  audioTrackLabel,
+  defaultEmbeddedSubtitle,
+  languageName,
+  preferredAudioTrack,
+  subtitleTrackLabel,
+  subtitleUnsupportedNote,
+} from "./tracks";
 
 export interface PlayerSink {
   onState(state: PlayerState): void;
@@ -23,7 +48,59 @@ export interface PlayerSink {
 
 interface PreparedTrack extends SubtitleCueTrack {
   id: string;
+  /** Subtitle stream inside the video (`0:s:<n>`); its cues are read on first use. */
+  embeddedIndex?: number;
+  /** False until an embedded track's cues have been read. */
+  loaded?: boolean;
+  loading?: boolean;
+  disabled?: boolean;
+  note?: string | null;
 }
+
+/** How to play the open file with another audio track (from Rust). */
+export interface AudioChoice {
+  stream: StreamSource | null;
+  fallback: StreamSource | null;
+  transcode: StreamSource | null;
+  audioTrack: number;
+}
+
+/** The desktop app's access to the tracks inside a file. Absent in the browser build. */
+export interface TrackApi {
+  selectAudioTrack(path: string, index: number): Promise<AudioChoice>;
+  /** WebVTT for subtitle stream `index` of the file. */
+  extractSubtitle(path: string, index: number): Promise<string>;
+}
+
+export interface ControllerOptions {
+  tracks?: TrackApi;
+  /** Where the equalizer setting lives (localStorage in the app). */
+  eqStorage?: Pick<Storage, "getItem" | "setItem">;
+}
+
+/** What to keep when the same file is reopened with another audio track. */
+interface Carry {
+  time: number;
+  paused: boolean;
+  captionsOn: boolean;
+  activeTrackId: string | null;
+  /** Subtitle files opened by hand, which aren't part of `OpenedMedia`. */
+  added: PreparedTrack[];
+}
+
+/** The same source playing another audio track. */
+export function withAudioChoice(source: MediaSource, choice: AudioChoice): MediaSource {
+  return {
+    ...source,
+    stream: choice.stream,
+    fallback: choice.fallback,
+    transcode: choice.transcode,
+    audioTrack: choice.audioTrack,
+    droppedAudio: null,
+  };
+}
+
+const embeddedId = (index: number) => `embedded:${index}`;
 
 const SEEK_BURST_MS = 850;
 const SAVE_INTERVAL_MS = 2000;
@@ -68,17 +145,30 @@ export class PlayerController {
   private subtitleDelay = 0;
   private pictureTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribe: () => void;
+  private audioTracks: AudioTrackInfo[] = [];
+  private activeAudio: number | null = null;
+  private switchingAudio = false;
+  /** Embedded subtitle cues already read, by `<file id>#<track>`; kept for the open file. */
+  private vttCache = new Map<string, string>();
+  private eq: EqSettings;
+  private readonly trackApi: TrackApi | null;
+  private readonly eqStorage: Pick<Storage, "getItem" | "setItem"> | null;
 
   constructor(
     private readonly backend: PlaybackBackend,
     private readonly store: ResumeStore,
     private readonly sink: PlayerSink,
+    options: ControllerOptions = {},
   ) {
     const prefs = store.prefs();
+    this.trackApi = options.tracks ?? null;
+    this.eqStorage = options.eqStorage ?? null;
+    this.eq = this.eqStorage ? loadEq(this.eqStorage) : normalizeEq(null);
     this.captionsOn = prefs.captions;
     this.backend.setVolume(prefs.volume);
     this.backend.setMuted(prefs.muted);
     this.backend.setRate(prefs.rate);
+    this.backend.setEqualizer?.(this.eq);
     this.unsubscribe = backend.subscribe(() => this.onBackend());
     this.publish();
   }
@@ -98,12 +188,16 @@ export class PlayerController {
     return items[index + 1];
   }
 
-  async open(media: OpenedMedia): Promise<void> {
+  async open(media: OpenedMedia, carry: Carry | null = null): Promise<void> {
     this.persistPosition();
     this.boost = null;
     this.clearPictureCheck();
     const generation = ++this.generation;
+    if (!carry) this.switchingAudio = false;
+    if (this.media?.source.id !== media.source.id) this.vttCache.clear();
     this.media = media;
+    this.audioTracks = media.audioTracks ?? [];
+    this.activeAudio = media.source.audioTrack ?? null;
     this.sink.onSource?.(media.source);
     this.convertNote = media.source.droppedAudio
       ? droppedAudioNote(media.source.droppedAudio)
@@ -138,6 +232,25 @@ export class PlayerController {
       return;
     }
 
+    // Start with the track picked for this file before, or the preferred language.
+    if (!carry && this.trackApi && media.source.path) {
+      const wanted = preferredAudioTrack(this.audioTracks, memory?.audioTrack, prefs.audioLanguage);
+      if (wanted != null && wanted !== this.activeAudio) {
+        try {
+          const choice = await this.trackApi.selectAudioTrack(media.source.path, wanted);
+          if (generation !== this.generation) return;
+          media = { ...media, source: withAudioChoice(media.source, choice) };
+          this.media = media;
+          this.activeAudio = choice.audioTrack;
+          this.sink.onSource?.(media.source);
+          this.convertNote = convertNoteFor(media.source.stream);
+        } catch {
+          if (generation !== this.generation) return;
+          // Keep the file's own track.
+        }
+      }
+    }
+
     try {
       await this.backend.load(media.source);
     } catch {
@@ -169,23 +282,56 @@ export class PlayerController {
     }
 
     const duration = this.backend.getSnapshot().duration;
-    const resumeAt = resumePosition(memory?.position ?? null, duration);
-    if (resumeAt != null) {
-      this.backend.seek(resumeAt);
-      this.resumeLabel = `Resumed at ${formatTime(resumeAt, duration >= 3600)}`;
+    if (carry) {
+      // Same file, another audio track: carry on where it was.
+      if (carry.time > 0) this.backend.seek(clampTime(carry.time, duration));
+    } else {
+      const resumeAt = resumePosition(memory?.position ?? null, duration);
+      if (resumeAt != null) {
+        this.backend.seek(resumeAt);
+        this.resumeLabel = `Resumed at ${formatTime(resumeAt, duration >= 3600)}`;
+      }
     }
 
     this.chapters = parseChapters(media.chaptersText, media.chaptersFormat);
-    this.tracks = media.subtitles.map((file) => ({
+    const sidecars: PreparedTrack[] = media.subtitles.map((file) => ({
       id: file.id,
       label: file.label,
       vtt: file.format === "srt" ? srtToVtt(file.content) : file.content,
+      loaded: true,
     }));
+    const embedded = media.embeddedSubtitles ?? [];
+    this.tracks = [
+      ...sidecars,
+      ...(carry?.added ?? []),
+      ...embedded.map((info): PreparedTrack => {
+        const id = embeddedId(info.index);
+        const cached = this.vttCache.get(`${media.source.id}#${info.index}`);
+        return {
+          id,
+          label: subtitleTrackLabel(info),
+          vtt: cached ?? "",
+          embeddedIndex: info.index,
+          loaded: cached != null,
+          disabled: !info.supported,
+          note: subtitleUnsupportedNote(info),
+        };
+      }),
+    ];
     this.subtitleDelay = clampSubtitleDelay(memory?.subtitleDelay ?? 0);
-    this.captionsOn = prefs.captions;
-    if (this.captionsOn && this.tracks[0]) {
-      this.activeTrackId = this.tracks[0].id;
-      this.showTrack(this.tracks[0]);
+    this.captionsOn = carry ? carry.captionsOn : prefs.captions;
+    // A file next to the video wins; else the file's own default track. A
+    // forced-only track is never turned on by itself.
+    const fallbackIndex = defaultEmbeddedSubtitle(embedded);
+    const initial = carry
+      ? this.tracks.find((track) => track.id === carry.activeTrackId && !track.disabled)
+      : (sidecars[0] ??
+        (fallbackIndex != null
+          ? this.tracks.find((track) => track.id === embeddedId(fallbackIndex))
+          : undefined));
+    if (this.captionsOn && initial) {
+      this.activeTrackId = initial.id;
+      this.showTrack(initial);
     } else {
       this.activeTrackId = null;
       this.backend.setSubtitles(null);
@@ -193,11 +339,14 @@ export class PlayerController {
 
     this.opening = false;
     this.publish();
-    try {
-      await this.backend.play();
-    } catch {
-      // Autoplay can be blocked outside the desktop webview. The paused
-      // state keeps the control-bar play button, the same as YouTube desktop.
+    // An audio-track switch while paused stays paused.
+    if (!carry?.paused) {
+      try {
+        await this.backend.play();
+      } catch {
+        // Autoplay can be blocked outside the desktop webview. The paused
+        // state keeps the control-bar play button, the same as YouTube desktop.
+      }
     }
     if (generation !== this.generation) return;
     this.publish();
@@ -457,7 +606,15 @@ export class PlayerController {
     this.captionsOn = !this.captionsOn;
     this.store.setCaptions(this.captionsOn);
     if (this.captionsOn) {
-      const track = this.tracks.find((item) => item.id === this.activeTrackId) ?? this.tracks[0];
+      const usable = this.tracks.filter((item) => !item.disabled);
+      const track = usable.find((item) => item.id === this.activeTrackId) ?? usable[0];
+      if (!track) {
+        this.captionsOn = false;
+        this.store.setCaptions(false);
+        this.sink.onFlash({ kind: "subtitle", label: "No subtitles Glint can show" });
+        this.publish();
+        return;
+      }
       this.activeTrackId = track.id;
       this.showTrack(track);
     } else {
@@ -476,7 +633,7 @@ export class PlayerController {
       return;
     }
     const track = this.tracks.find((item) => item.id === id);
-    if (!track) return;
+    if (!track || track.disabled) return;
     this.activeTrackId = track.id;
     this.captionsOn = true;
     this.store.setCaptions(true);
@@ -510,6 +667,12 @@ export class PlayerController {
 
   /** Hands a track to the backend with the current delay applied. */
   private showTrack(track: PreparedTrack): void {
+    if (track.loaded === false) {
+      // Embedded: read it first; it shows once its cues arrive.
+      this.backend.setSubtitles(null);
+      void this.loadEmbedded(track);
+      return;
+    }
     if (this.subtitleDelay === 0) {
       this.backend.setSubtitles(track);
       return;
@@ -522,9 +685,143 @@ export class PlayerController {
     });
   }
 
-  addSubtitle(track: PreparedTrack): void {
-    this.tracks = [...this.tracks.filter((item) => item.id !== track.id), track];
+  /** Reads an embedded subtitle track through the bundled ffmpeg, then shows it if still chosen. */
+  private async loadEmbedded(track: PreparedTrack): Promise<void> {
+    const media = this.media;
+    const path = media?.source.path;
+    if (track.loading || track.embeddedIndex == null || !media) return;
+    if (!this.trackApi || !path) {
+      track.disabled = true;
+      track.note = "Not available here";
+      this.dropTrack(track, "These subtitles can't be shown here");
+      return;
+    }
+    const generation = this.generation;
+    track.loading = true;
+    this.publish();
+    try {
+      const vtt = await this.trackApi.extractSubtitle(path, track.embeddedIndex);
+      if (generation !== this.generation || this.media !== media) return;
+      track.loading = false;
+      track.loaded = true;
+      track.vtt = vtt;
+      this.vttCache.set(`${media.source.id}#${track.embeddedIndex}`, vtt);
+      if (this.captionsOn && this.activeTrackId === track.id) this.showTrack(track);
+      this.publish();
+    } catch {
+      if (generation !== this.generation || this.media !== media) return;
+      track.loading = false;
+      track.disabled = true;
+      track.note = "Couldn't read this track";
+      this.dropTrack(track, "Couldn't read these subtitles");
+    }
+  }
+
+  /** Turns captions off when the track that failed was the one showing. */
+  private dropTrack(track: PreparedTrack, message: string): void {
+    if (this.activeTrackId === track.id) {
+      this.activeTrackId = null;
+      // Off for now (the menu shows Off), but the saved preference stays.
+      this.captionsOn = false;
+      this.backend.setSubtitles(null);
+      this.sink.onFlash({ kind: "subtitle", label: message });
+    }
+    this.publish();
+  }
+
+  addSubtitle(track: SubtitleCueTrack): void {
+    const prepared: PreparedTrack = { ...track, loaded: true };
+    this.tracks = [...this.tracks.filter((item) => item.id !== track.id), prepared];
     this.selectTrack(track.id);
+  }
+
+  /**
+   * Plays another audio track of the open file. Glint reopens the file with
+   * that track (through ffmpeg unless it is the one the webview plays itself)
+   * and carries on at the same time, paused or playing as before.
+   */
+  async selectAudioTrack(index: number): Promise<void> {
+    const media = this.media;
+    const path = media?.source.path;
+    if (!media || !path || !this.trackApi || this.switchingAudio) return;
+    if (index === this.activeAudio) return;
+    const track = this.audioTracks.find((item) => item.index === index);
+    if (!track?.playable) return;
+    this.switchingAudio = true;
+    this.publish();
+    let choice: AudioChoice;
+    try {
+      choice = await this.trackApi.selectAudioTrack(path, index);
+    } catch {
+      // Another file opened meanwhile: that open reset the flag.
+      if (this.media !== media) return;
+      this.switchingAudio = false;
+      this.sink.onFlash({ kind: "audio", label: "Couldn't switch the audio track" });
+      this.publish();
+      return;
+    }
+    if (this.media !== media) return;
+    // Taken now, not before the request, so a seek or pause meanwhile counts.
+    const snapshot = this.backend.getSnapshot();
+    const sidecarIds = new Set(media.subtitles.map((file) => file.id));
+    const carry: Carry = {
+      time: snapshot.status === "ended" ? 0 : snapshot.currentTime,
+      paused: snapshot.status !== "playing",
+      captionsOn: this.captionsOn,
+      activeTrackId: this.activeTrackId,
+      added: this.tracks.filter(
+        (track) => track.embeddedIndex == null && !sidecarIds.has(track.id),
+      ),
+    };
+    this.store.updateFile(media.source.id, { audioTrack: index });
+    this.sink.onFlash({ kind: "audio", label: audioTrackLabel(track) });
+    try {
+      await this.open({ ...media, source: withAudioChoice(media.source, choice) }, carry);
+    } finally {
+      this.switchingAudio = false;
+      this.publish();
+    }
+  }
+
+  /** "Prefer this language in every video", or null to stop preferring one. */
+  setAudioLanguage(language: string | null): void {
+    this.store.setAudioLanguage(language);
+    const name = languageName(language);
+    this.sink.onFlash({
+      kind: "audio",
+      label: name ? `${name} audio preferred` : "No preferred audio language",
+    });
+    this.publish();
+  }
+
+  setEqualizerEnabled(on: boolean): void {
+    this.updateEq({ ...this.eq, enabled: on });
+    this.sink.onFlash({ kind: "audio", label: `Equalizer ${on ? eqLabel(this.eq) : "off"}` });
+  }
+
+  setEqualizerPreset(id: EqPresetId): void {
+    const gains = presetGains(id, this.eq.gains);
+    this.updateEq({ enabled: true, preset: id, gains });
+    this.sink.onFlash({ kind: "audio", label: `Equalizer: ${eqLabel(this.eq)}` });
+  }
+
+  /** One band, in dB; the preset becomes whichever preset the gains now match. */
+  setEqualizerGain(band: number, db: number): void {
+    if (band < 0 || band >= EQ_BANDS.length) return;
+    const gains = [...this.eq.gains];
+    gains[band] = clampGain(db);
+    this.updateEq({ enabled: true, preset: presetFor(gains), gains });
+  }
+
+  resetEqualizer(): void {
+    this.updateEq({ ...this.eq, preset: "flat", gains: presetGains("flat", this.eq.gains) });
+  }
+
+  private updateEq(next: EqSettings): void {
+    this.eq = normalizeEq(next);
+    if (this.eqStorage) saveEq(this.eqStorage, this.eq);
+    this.backend.setEqualizer?.(this.eq);
+    this.publish();
   }
 
   toggleFullscreen(): void {
@@ -710,7 +1007,14 @@ export class PlayerController {
       chapters: this.chapters,
       hasNext: next != null,
       nextFilename: next?.filename ?? null,
-      tracks: this.tracks.map((track) => ({ id: track.id, label: track.label })),
+      tracks: this.tracks.map((track) => ({
+        id: track.id,
+        label: track.label,
+        embedded: track.embeddedIndex != null,
+        disabled: track.disabled ?? false,
+        note: track.note ?? null,
+        loading: track.loading ?? false,
+      })),
       activeTrackId: this.captionsOn ? this.activeTrackId : null,
       captionsOn: this.captionsOn && this.activeTrackId != null,
       errorTitle: phase === "error" ? this.errorTitle : null,
@@ -721,6 +1025,16 @@ export class PlayerController {
       boosting: this.boost != null,
       convertNote: phase === "ready" ? this.convertNote : null,
       subtitleDelay: this.subtitleDelay,
+      audioTracks: this.audioTracks.map((track) => ({
+        index: track.index,
+        label: audioTrackLabel(track),
+        language: track.language,
+        disabled: !track.playable,
+      })),
+      activeAudioTrack: this.activeAudio,
+      switchingAudio: this.switchingAudio,
+      audioLanguage: this.store.prefs().audioLanguage ?? null,
+      equalizer: this.eq,
     };
   }
 }
@@ -729,6 +1043,7 @@ export function createController(
   backend: PlaybackBackend,
   sink: PlayerSink,
   store: ResumeStore = createResumeStore(localStorage),
+  options: ControllerOptions = {},
 ): PlayerController {
-  return new PlayerController(backend, store, sink);
+  return new PlayerController(backend, store, sink, options);
 }

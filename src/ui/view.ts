@@ -3,6 +3,15 @@ import { chapterAt } from "../player/chapters";
 import { PLAYBACK_RATES, formatRate } from "../player/rates";
 import { isTypingTarget, mapShortcut, type ShortcutAction } from "../player/shortcuts";
 import type { FlashEffect, PlayerState } from "../player/state";
+import {
+  EQ_BANDS,
+  EQ_MAX_DB,
+  EQ_MIN_DB,
+  EQ_PRESETS,
+  eqLabel,
+  type EqPresetId,
+} from "../player/equalizer";
+import { languageCode, languageName } from "../player/tracks";
 import { SeekPreview } from "../player/seek-preview";
 import { formatPair, formatTime } from "../player/time";
 import { APP_VERSION } from "../version";
@@ -18,6 +27,13 @@ export interface ViewActions {
   toggleMute(): void;
   toggleCaptions(): void;
   selectTrack(id: string | null): void;
+  selectAudioTrack(index: number): void;
+  /** Prefer this audio language in every video (null: no preference). */
+  setAudioLanguage(language: string | null): void;
+  setEqualizerEnabled(on: boolean): void;
+  setEqualizerPreset(id: EqPresetId): void;
+  setEqualizerGain(band: number, db: number): void;
+  resetEqualizer(): void;
   setRate(rate: number): void;
   next(): void;
   toggleFullscreen(): void;
@@ -65,7 +81,15 @@ export const CONVERT_NOTE_MS = 3500;
 /** Diameter of the volume thumb; keep in sync with `.volume-slider` in styles.css. */
 const VOLUME_THUMB_PX = 12;
 
-type SettingsPage = "main" | "speed" | "subtitles";
+type SettingsPage = "main" | "speed" | "subtitles" | "audio" | "equalizer" | "eq-bands";
+
+const SETTINGS_TITLES: Record<Exclude<SettingsPage, "main">, string> = {
+  speed: "Playback speed",
+  subtitles: "Subtitles",
+  audio: "Audio track",
+  equalizer: "Equalizer",
+  "eq-bands": "Custom equalizer",
+};
 type MenuName = "file" | "playback" | "view" | "help";
 
 export class PlayerView {
@@ -73,6 +97,8 @@ export class PlayerView {
   videoSlot!: HTMLElement;
   private state: PlayerState | null = null;
   private settingsPage: SettingsPage = "main";
+  /** What the open settings page shows, to repaint only when it changes. */
+  private settingsPainted = "";
   private settingsOpen = false;
   private menuName: MenuName | null = null;
   private scrubbing = false;
@@ -289,7 +315,11 @@ export class PlayerView {
     }
     if (!state.convertNote) this.convertPill.hidden = true;
 
-    if (this.settingsOpen && settingsChanged(previous, state)) this.paintSettings();
+    if (this.settingsOpen && settingsKey(this.settingsPage, state) !== this.settingsPainted) {
+      this.paintSettings();
+    } else if (this.settingsOpen && this.settingsPage === "eq-bands") {
+      this.updateEqBands(state);
+    }
     if (this.menuName && menuChanged(previous, state)) this.paintMenu();
 
     if (!state.playing) this.setControlsVisible(true);
@@ -310,7 +340,9 @@ export class PlayerView {
               ? "settings"
               : effect.kind === "subtitle"
                 ? "captions"
-                : "play";
+                : effect.kind === "audio"
+                  ? "volume"
+                  : "play";
     const label = effect.kind === "play" ? "" : effect.kind === "pause" ? "" : effect.label;
     this.feedback.dataset.side =
       effect.kind === "seek" ? (effect.direction < 0 ? "back" : "forward") : "center";
@@ -319,7 +351,7 @@ export class PlayerView {
     bubble.className =
       effect.kind === "play" || effect.kind === "pause"
         ? "feedback-bubble is-bezel"
-        : effect.kind === "subtitle"
+        : effect.kind === "subtitle" || effect.kind === "audio"
           ? "feedback-bubble is-pill"
           : "feedback-bubble";
     bubble.innerHTML = icon(glyph);
@@ -1227,20 +1259,31 @@ export class PlayerView {
     this.scheduleHide();
   }
 
+  private openSettingsPage(page: SettingsPage): void {
+    this.settingsPage = page;
+    this.paintSettings(true);
+  }
+
   private paintSettings(animate = false): void {
     const state = this.state;
     this.settings.replaceChildren();
+    this.settings.classList.toggle("is-wide", this.settingsPage === "eq-bands");
     if (!state) return;
+    this.settingsPainted = settingsKey(this.settingsPage, state);
     if (this.settingsPage === "main") {
       this.settings.append(
-        settingsRow("Playback speed", formatRate(state.rate), () => {
-          this.settingsPage = "speed";
-          this.paintSettings(true);
-        }),
-        settingsRow("Subtitles", subtitleSummary(state), () => {
-          this.settingsPage = "subtitles";
-          this.paintSettings(true);
-        }),
+        settingsRow("Playback speed", formatRate(state.rate), () => this.openSettingsPage("speed")),
+        settingsRow("Subtitles", subtitleSummary(state), () => this.openSettingsPage("subtitles")),
+      );
+      if (state.audioTracks.length > 1) {
+        this.settings.append(
+          settingsRow("Audio track", audioSummary(state), () => this.openSettingsPage("audio")),
+        );
+      }
+      this.settings.append(
+        settingsRow("Equalizer", eqLabel(state.equalizer), () =>
+          this.openSettingsPage("equalizer"),
+        ),
       );
       this.finishSettingsPaint(animate);
       return;
@@ -1250,34 +1293,53 @@ export class PlayerView {
     back.className = "settings-back";
     back.innerHTML = icon("back");
     const label = document.createElement("span");
-    label.textContent = this.settingsPage === "speed" ? "Playback speed" : "Subtitles";
+    label.textContent = SETTINGS_TITLES[this.settingsPage];
     back.append(label);
     back.addEventListener("click", () => {
-      this.settingsPage = "main";
-      this.paintSettings(true);
+      this.openSettingsPage(this.settingsPage === "eq-bands" ? "equalizer" : "main");
     });
     this.settings.append(back);
-    if (this.settingsPage === "speed") {
-      for (const rate of PLAYBACK_RATES) {
-        const selected = Math.abs(rate - state.rate) < 0.001;
-        this.settings.append(
-          settingsCheck(formatRate(rate), selected, () => {
-            this.actions.setRate(rate);
-          }),
-        );
-      }
-      this.finishSettingsPaint(animate);
-      return;
+    switch (this.settingsPage) {
+      case "speed":
+        for (const rate of PLAYBACK_RATES) {
+          const selected = Math.abs(rate - state.rate) < 0.001;
+          this.settings.append(
+            settingsCheck(formatRate(rate), selected, () => {
+              this.actions.setRate(rate);
+            }),
+          );
+        }
+        break;
+      case "subtitles":
+        this.paintSubtitles(state);
+        break;
+      case "audio":
+        this.paintAudio(state);
+        break;
+      case "equalizer":
+        this.paintEqualizer(state);
+        break;
+      case "eq-bands":
+        this.paintEqBands(state);
+        break;
     }
+    this.finishSettingsPaint(animate);
+  }
+
+  private paintSubtitles(state: PlayerState): void {
     this.settings.append(
       settingsCheck("Off", !state.captionsOn, () => this.actions.selectTrack(null)),
     );
     for (const track of state.tracks) {
-      this.settings.append(
-        settingsCheck(track.label, state.captionsOn && state.activeTrackId === track.id, () =>
-          this.actions.selectTrack(track.id),
-        ),
+      const selected = state.captionsOn && state.activeTrackId === track.id;
+      const row = settingsCheck(
+        track.loading ? `${track.label} (loading…)` : track.label,
+        selected,
+        () => this.actions.selectTrack(track.id),
+        track.disabled ? (track.note ?? "Not supported") : null,
       );
+      if (track.disabled) row.disabled = true;
+      this.settings.append(row);
     }
     const load = document.createElement("button");
     load.type = "button";
@@ -1288,7 +1350,121 @@ export class PlayerView {
       this.actions.openSubtitle();
     });
     this.settings.append(load);
-    this.finishSettingsPaint(animate);
+  }
+
+  private paintAudio(state: PlayerState): void {
+    for (const track of state.audioTracks) {
+      const row = settingsCheck(
+        track.label,
+        state.activeAudioTrack === track.index,
+        () => this.actions.selectAudioTrack(track.index),
+        track.disabled ? "Glint can't play this track" : null,
+      );
+      if (track.disabled || state.switchingAudio) row.disabled = true;
+      this.settings.append(row);
+    }
+    // "Prefer Arabic in every video": the saved preference, and the language playing now.
+    const preferred = languageCode(state.audioLanguage);
+    const active = state.audioTracks.find((track) => track.index === state.activeAudioTrack);
+    const activeCode = languageCode(active?.language);
+    const rows: { code: string; tag: string; on: boolean }[] = [];
+    if (preferred && state.audioLanguage) {
+      rows.push({ code: preferred, tag: state.audioLanguage, on: true });
+    }
+    if (activeCode && active?.language && activeCode !== preferred) {
+      rows.push({ code: activeCode, tag: active.language, on: false });
+    }
+    if (rows.length > 0) this.settings.append(settingsDivider());
+    for (const row of rows) {
+      const name = languageName(row.tag) ?? row.code.toUpperCase();
+      this.settings.append(
+        settingsCheck(`Prefer ${name} in every video`, row.on, () =>
+          this.actions.setAudioLanguage(row.on ? null : row.tag),
+        ),
+      );
+    }
+  }
+
+  private paintEqualizer(state: PlayerState): void {
+    const eq = state.equalizer;
+    this.settings.append(
+      settingsCheck("Off", !eq.enabled, () => this.actions.setEqualizerEnabled(false)),
+    );
+    for (const preset of EQ_PRESETS) {
+      this.settings.append(
+        settingsCheck(preset.label, eq.enabled && eq.preset === preset.id, () =>
+          this.actions.setEqualizerPreset(preset.id),
+        ),
+      );
+    }
+    this.settings.append(
+      settingsCheck("Custom", eq.enabled && eq.preset === "custom", () => {
+        this.actions.setEqualizerPreset("custom");
+        this.openSettingsPage("eq-bands");
+      }),
+      settingsRow("Adjust bands", "", () => this.openSettingsPage("eq-bands")),
+    );
+  }
+
+  private paintEqBands(state: PlayerState): void {
+    const eq = state.equalizer;
+    const grid = document.createElement("div");
+    grid.className = "eq-bands";
+    EQ_BANDS.forEach((frequency, band) => {
+      const column = document.createElement("label");
+      column.className = "eq-band";
+      const value = document.createElement("span");
+      value.className = "eq-value";
+      value.textContent = formatDb(eq.gains[band] ?? 0);
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.className = "eq-slider";
+      slider.dataset.band = String(band);
+      slider.min = String(EQ_MIN_DB);
+      slider.max = String(EQ_MAX_DB);
+      slider.step = "1";
+      slider.value = String(eq.gains[band] ?? 0);
+      slider.setAttribute("aria-label", `${formatFrequency(frequency)}Hz`);
+      slider.setAttribute("aria-valuetext", `${formatDb(eq.gains[band] ?? 0)} dB`);
+      slider.addEventListener("input", () => {
+        const db = Number(slider.value);
+        value.textContent = formatDb(db);
+        slider.setAttribute("aria-valuetext", `${formatDb(db)} dB`);
+        this.actions.setEqualizerGain(band, db);
+      });
+      const name = document.createElement("span");
+      name.className = "eq-freq";
+      name.textContent = formatFrequency(frequency);
+      column.append(value, slider, name);
+      grid.append(column);
+    });
+    const footer = document.createElement("div");
+    footer.className = "eq-footer";
+    const status = document.createElement("span");
+    status.className = "eq-state";
+    status.textContent = eqStatus(eq);
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "eq-reset";
+    reset.textContent = "Reset";
+    reset.addEventListener("click", () => this.actions.resetEqualizer());
+    footer.append(status, reset);
+    this.settings.append(grid, footer);
+  }
+
+  /** Brings the band sliders and status in line with the state (Reset, a preset, turning on). */
+  private updateEqBands(state: PlayerState): void {
+    const eq = state.equalizer;
+    for (const slider of this.settings.querySelectorAll<HTMLInputElement>(".eq-slider")) {
+      const gain = eq.gains[Number(slider.dataset.band)] ?? 0;
+      if (Number(slider.value) === gain) continue;
+      slider.value = String(gain);
+      slider.setAttribute("aria-valuetext", `${formatDb(gain)} dB`);
+      const value = slider.parentElement?.querySelector(".eq-value");
+      if (value) value.textContent = formatDb(gain);
+    }
+    const status = this.settings.querySelector(".eq-state");
+    if (status && status.textContent !== eqStatus(eq)) status.textContent = eqStatus(eq);
   }
 
   private finishSettingsPaint(animate: boolean): void {
@@ -1416,6 +1592,64 @@ function isHomeKey(event: KeyboardEvent): boolean {
   );
 }
 
+function audioSummary(state: PlayerState): string {
+  if (state.switchingAudio) return "Switching…";
+  const active = state.audioTracks.find((track) => track.index === state.activeAudioTrack);
+  if (!active) return "Default";
+  return languageName(active.language) ?? `Track ${active.index + 1}`;
+}
+
+/** "+3", "0", "−4" (a real minus sign, like the subtitle delay). */
+export function formatDb(db: number): string {
+  if (db === 0) return "0";
+  return db > 0 ? `+${db}` : `\u2212${Math.abs(db)}`;
+}
+
+/** 32, 125, 1k, 16k. */
+export function formatFrequency(hz: number): string {
+  return hz >= 1000 ? `${hz / 1000}k` : String(hz);
+}
+
+/**
+ * What a settings page shows, as a string: the panel repaints only when it
+ * changes. The band sliders page leaves out the gains it is setting itself,
+ * so dragging a slider never rebuilds it under the pointer.
+ */
+function settingsKey(page: SettingsPage, state: PlayerState): string {
+  const eq = state.equalizer;
+  switch (page) {
+    case "main":
+      return JSON.stringify([
+        state.rate,
+        subtitleSummary(state),
+        state.audioTracks.length,
+        audioSummary(state),
+        eqLabel(eq),
+      ]);
+    case "speed":
+      return String(state.rate);
+    case "subtitles":
+      return JSON.stringify([state.captionsOn, state.activeTrackId, state.tracks]);
+    case "audio":
+      return JSON.stringify([
+        state.audioTracks,
+        state.activeAudioTrack,
+        state.switchingAudio,
+        state.audioLanguage,
+      ]);
+    case "equalizer":
+      return JSON.stringify([eq.enabled, eq.preset]);
+    case "eq-bands":
+      // Painted once; `updateEqBands` keeps the sliders current without
+      // replacing the one being dragged.
+      return "eq-bands";
+  }
+}
+
+function eqStatus(eq: PlayerState["equalizer"]): string {
+  return eq.enabled ? eqLabel(eq) : "Off: move a slider to turn it on";
+}
+
 function subtitleSummary(state: PlayerState): string {
   if (!state.captionsOn) return "Off";
   return state.tracks.find((track) => track.id === state.activeTrackId)?.label ?? "On";
@@ -1429,16 +1663,6 @@ function menuChanged(previous: PlayerState | null, state: PlayerState): boolean 
     previous.muted !== state.muted ||
     previous.theater !== state.theater ||
     previous.fullscreen !== state.fullscreen
-  );
-}
-
-function settingsChanged(previous: PlayerState | null, state: PlayerState): boolean {
-  if (!previous) return true;
-  return (
-    previous.rate !== state.rate ||
-    previous.captionsOn !== state.captionsOn ||
-    previous.activeTrackId !== state.activeTrackId ||
-    previous.tracks.length !== state.tracks.length
   );
 }
 
@@ -1515,6 +1739,12 @@ function inModal(target: EventTarget | null): boolean {
   );
 }
 
+function settingsDivider(): HTMLElement {
+  const node = document.createElement("div");
+  node.className = "settings-divider";
+  return node;
+}
+
 function separator(): HTMLElement {
   const node = document.createElement("div");
   node.className = "menu-sep";
@@ -1536,16 +1766,29 @@ function settingsRow(label: string, value: string, onClick: () => void): HTMLBut
   return node;
 }
 
-function settingsCheck(label: string, selected: boolean, onClick: () => void): HTMLButtonElement {
+function settingsCheck(
+  label: string,
+  selected: boolean,
+  onClick: () => void,
+  note: string | null = null,
+): HTMLButtonElement {
   const node = document.createElement("button");
   node.type = "button";
   node.className = "settings-row";
+  node.setAttribute("role", "menuitemradio");
   node.setAttribute("aria-checked", selected ? "true" : "false");
   const mark = document.createElement("span");
   mark.className = "check";
   if (selected) mark.innerHTML = icon("check");
   const text = document.createElement("span");
+  text.className = "settings-label";
   text.textContent = label;
+  if (note) {
+    const small = document.createElement("small");
+    small.className = "settings-note";
+    small.textContent = note;
+    text.append(small);
+  }
   node.append(mark, text);
   node.addEventListener("click", onClick);
   return node;

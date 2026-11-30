@@ -9,6 +9,7 @@ import {
   type VideoHealth,
 } from "./backend";
 import { reachedEnd } from "./end";
+import { EqualizerGraph, type EqSettings } from "./equalizer";
 import { MseFeeder } from "./mse-feeder";
 
 /**
@@ -31,6 +32,7 @@ export class Html5Backend implements PlaybackBackend {
   private suppressEnd = false;
   private feeder: MseFeeder | null = null;
   private streamFailure: string | null = null;
+  private readonly equalizer: EqualizerGraph;
 
   constructor() {
     const video = document.createElement("video");
@@ -40,6 +42,7 @@ export class Html5Backend implements PlaybackBackend {
     video.controls = false;
     video.setAttribute("playsinline", "");
     this.video = video;
+    this.equalizer = new EqualizerGraph(video);
     this.bind();
   }
 
@@ -137,7 +140,13 @@ export class Html5Backend implements PlaybackBackend {
     this.emit();
   }
 
+  /** Built on first use (see `EqualizerGraph`); "off" after that routes around it. */
+  setEqualizer(settings: EqSettings): void {
+    this.equalizer.apply(settings);
+  }
+
   async play(): Promise<void> {
+    this.equalizer.resume();
     if (this.video.ended || this.snapshot.status === "ended") {
       this.suppressEnd = true;
       try {

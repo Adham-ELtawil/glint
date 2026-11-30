@@ -9,8 +9,11 @@ pub mod args;
 pub mod plan;
 pub mod probe;
 pub mod process;
+pub mod subs;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 /// Where ffmpeg.exe / ffprobe.exe live.
 ///
@@ -39,14 +42,29 @@ pub fn tool_path(name: &str) -> Option<PathBuf> {
 pub struct Tools {
     pub ffmpeg: Option<PathBuf>,
     pub ffprobe: Option<PathBuf>,
+    /// Subtitle codecs the bundled ffmpeg decodes, asked once when first needed.
+    subtitle_decoders: Arc<OnceLock<HashSet<String>>>,
 }
 
 impl Tools {
     pub fn locate() -> Self {
+        Self::new(tool_path("ffmpeg"), tool_path("ffprobe"))
+    }
+
+    pub fn new(ffmpeg: Option<PathBuf>, ffprobe: Option<PathBuf>) -> Self {
         Self {
-            ffmpeg: tool_path("ffmpeg"),
-            ffprobe: tool_path("ffprobe"),
+            ffmpeg,
+            ffprobe,
+            subtitle_decoders: Arc::default(),
         }
+    }
+
+    /// Subtitle codecs the bundled ffmpeg can decode (empty without ffmpeg).
+    pub fn subtitle_decoders(&self) -> &HashSet<String> {
+        self.subtitle_decoders.get_or_init(|| match &self.ffmpeg {
+            Some(ffmpeg) => subs::query_subtitle_decoders(ffmpeg),
+            None => HashSet::new(),
+        })
     }
 
     pub fn available(&self) -> bool {

@@ -11,12 +11,15 @@ import type {
   MediaInfo,
 } from "../home/library";
 import type {
+  AudioTrackInfo,
+  EmbeddedSubtitleInfo,
   OpenedMedia,
   PlaylistItem,
   StreamSource,
   SubtitleFile,
   UnsupportedFormat,
 } from "../model/media";
+import type { AudioChoice, TrackApi } from "../player/controller";
 import type { DownloadEvent, UpdateInfo, UpdaterApi } from "../update/model";
 import { VIDEO_EXTENSIONS } from "../player/playlist";
 
@@ -40,6 +43,9 @@ interface PlaybackDto {
   transcode?: StreamSource | null;
   unsupported?: UnsupportedFormat | null;
   droppedAudio?: string | null;
+  audioTracks?: AudioTrackInfo[];
+  audioTrack?: number | null;
+  subtitleTracks?: EmbeddedSubtitleInfo[];
 }
 
 interface PlaylistDto {
@@ -90,6 +96,12 @@ export async function readSubtitle(path: string): Promise<SubtitleFile> {
   const format = dto.format === "vtt" ? "vtt" : "srt";
   return { id: dto.id, label: dto.filename, format, content: dto.content };
 }
+
+/** Audio-track switching and embedded subtitles, through Rust and the bundled FFmpeg. */
+export const desktopTracks: TrackApi = {
+  selectAudioTrack: (path, index) => invoke<AudioChoice>("select_audio_track", { path, index }),
+  extractSubtitle: (path, index) => invoke<string>("extract_subtitle", { path, index }),
+};
 
 export async function takeLaunchFiles(): Promise<string[]> {
   return invoke<string[]>("take_launch_files");
@@ -210,7 +222,10 @@ function fromDto(dto: OpenedDto): OpenedMedia {
       transcode: dto.playback?.transcode ?? null,
       unsupported: dto.playback?.unsupported ?? null,
       droppedAudio: dto.playback?.droppedAudio ?? null,
+      audioTrack: dto.playback?.audioTrack ?? null,
     },
+    audioTracks: dto.playback?.audioTracks ?? [],
+    embeddedSubtitles: dto.playback?.subtitleTracks ?? [],
     playlist,
     subtitles: dto.subtitles.map((file) => ({
       id: file.id,

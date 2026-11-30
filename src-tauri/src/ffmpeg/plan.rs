@@ -197,6 +197,55 @@ pub fn plan(probe: &Probe, force_remux: bool) -> Plan {
 /// For HEVC, which the webview decodes only with Microsoft's HEVC Video
 /// Extensions and a hardware decoder: the plan that converts the video to
 /// H.264, for when copying it fails on this PC.
+/// The audio stream the webview plays when it opens a file itself, if any.
+/// Chromium (WebView2) has no audio-track switching by default. Measured in
+/// Chrome: it skips codecs it can't decode, and from MP4/MOV it only uses
+/// tracks marked enabled (which ffprobe reports as "default"); from Matroska
+/// the default flag doesn't matter. So: the first enabled (MP4) or first
+/// (other containers) audio stream in a codec the webview decodes.
+pub fn native_audio_stream(probe: &Probe) -> Option<usize> {
+    let mp4 = probe.format_name.starts_with("mov,mp4");
+    let any_enabled = probe.audio.iter().any(|a| a.default);
+    probe.audio.iter().position(|a| {
+        NATIVE_AUDIO.contains(&a.codec.as_str()) && (!mp4 || a.default || !any_enabled)
+    })
+}
+
+/// Plays audio stream `index` (`-map 0:a:<index>`) through ffmpeg, keeping
+/// the video the same way [`plan`] would (copied when the webview can decode
+/// it). `None` when there is no such stream or Glint can't decode it.
+pub fn plan_with_audio(probe: &Probe, index: usize) -> Option<Plan> {
+    let chosen = probe.audio.get(index)?;
+    if !audio_usable(chosen) {
+        return None;
+    }
+    let base = plan(probe, true);
+    let video_native = probe.video.as_ref().is_none_or(native_video);
+    let mode = if matches!(base.video, VideoAction::Encode { .. }) {
+        Mode::Video
+    } else if native_container(&probe.format_name) && video_native {
+        Mode::Audio
+    } else {
+        Mode::Remux
+    };
+    Some(Plan {
+        mode,
+        video: base.video,
+        audio: Some(AudioAction {
+            stream: index,
+            copy: audio_copyable(chosen),
+            channels: output_channels(chosen.channels),
+        }),
+    })
+}
+
+/// [`transcode`] with a chosen audio stream.
+pub fn transcode_with_audio(probe: &Probe, index: usize) -> Option<Plan> {
+    let mut plan = transcode(probe)?;
+    plan.audio = plan_with_audio(probe, index)?.audio;
+    Some(plan)
+}
+
 pub fn transcode(probe: &Probe) -> Option<Plan> {
     let video = probe.video.as_ref().filter(|v| v.codec == "hevc")?;
     let copy = plan(probe, true);
@@ -240,6 +289,61 @@ mod tests {
                 .collect(),
             subtitles: vec![],
         }
+    }
+
+    #[test]
+    fn a_chosen_audio_stream_plays_through_ffmpeg() {
+        // MP4 that plays natively, with a second AAC track.
+        let p = probe(MP4, Some(("h264", "yuv420p")), &[("aac", 2), ("aac", 2)]);
+        assert_eq!(plan(&p, false).mode, Mode::Native);
+        let chosen = plan_with_audio(&p, 1).unwrap();
+        assert_eq!(chosen.mode, Mode::Audio);
+        assert_eq!(chosen.video, VideoAction::Copy { hevc: false });
+        assert_eq!(
+            chosen.audio,
+            Some(AudioAction {
+                stream: 1,
+                copy: true,
+                channels: 2
+            })
+        );
+    }
+
+    #[test]
+    fn a_chosen_surround_track_is_converted_and_video_kept() {
+        let p = probe(MKV, Some(("hevc", "yuv420p")), &[("aac", 2), ("dts", 6)]);
+        let chosen = plan_with_audio(&p, 1).unwrap();
+        assert_eq!(chosen.mode, Mode::Audio);
+        assert_eq!(chosen.video, VideoAction::Copy { hevc: true });
+        let audio = chosen.audio.unwrap();
+        assert!(!audio.copy);
+        assert_eq!(audio.channels, 6);
+        // The H.264 fallback for PCs without HEVC keeps the same track.
+        let fallback = transcode_with_audio(&p, 1).unwrap();
+        assert!(matches!(fallback.video, VideoAction::Encode { .. }));
+        assert_eq!(fallback.audio.unwrap().stream, 1);
+    }
+
+    #[test]
+    fn a_chosen_track_in_a_converted_file_keeps_converting_video() {
+        let p = probe("avi", Some(("mpeg4", "yuv420p")), &[("mp3", 2), ("ac3", 6)]);
+        let chosen = plan_with_audio(&p, 1).unwrap();
+        assert_eq!(chosen.mode, Mode::Video);
+        let p = probe("flv", Some(("h264", "yuv420p")), &[("aac", 2), ("mp3", 2)]);
+        assert_eq!(plan_with_audio(&p, 1).unwrap().mode, Mode::Remux);
+    }
+
+    #[test]
+    fn no_plan_for_a_missing_or_undecodable_track() {
+        let mut p = probe(
+            MKV,
+            Some(("h264", "yuv420p")),
+            &[("aac", 2), ("adpcm_yamaha", 1)],
+        );
+        p.audio[1].decodable = false;
+        assert!(plan_with_audio(&p, 1).is_none());
+        assert!(plan_with_audio(&p, 5).is_none());
+        assert!(plan_with_audio(&p, 0).is_some());
     }
 
     const MP4: &str = "mov,mp4,m4a,3gp,3g2,mj2";
@@ -439,5 +543,38 @@ mod tests {
         assert!(transcode(&aac).unwrap().audio.unwrap().copy);
         assert!(transcode(&probe(MP4, Some(("h264", "yuv420p")), &[("aac", 2)])).is_none());
         assert!(transcode(&probe(MP4, None, &[("aac", 2)])).is_none());
+    }
+
+    /// Measured in Chrome with two tones per file.
+    #[test]
+    fn finds_the_track_the_webview_plays() {
+        let mp4_format = "mov,mp4,m4a,3gp,3g2,mj2";
+        let video = Some(("h264", "yuv420p"));
+        let mut mp4 = probe(mp4_format, video, &[("aac", 2), ("aac", 2)]);
+        mp4.audio[1].default = true;
+        assert_eq!(native_audio_stream(&mp4), Some(1));
+        mp4.audio[0].default = true;
+        assert_eq!(native_audio_stream(&mp4), Some(0));
+        mp4.audio[1].default = false;
+        mp4.audio[0].default = false;
+        assert_eq!(native_audio_stream(&mp4), Some(0));
+
+        // AC-3 is skipped; a track that isn't enabled is never used.
+        let mut ac3 = probe(mp4_format, video, &[("ac3", 6), ("aac", 2)]);
+        ac3.audio[0].default = true;
+        ac3.audio[1].default = true;
+        assert_eq!(native_audio_stream(&ac3), Some(1));
+        ac3.audio[1].default = false;
+        assert_eq!(native_audio_stream(&ac3), None);
+
+        let mut mkv = probe("matroska,webm", video, &[("aac", 2), ("aac", 2)]);
+        mkv.audio[1].default = true;
+        assert_eq!(native_audio_stream(&mkv), Some(0));
+        let mut mkv_ac3 = probe("matroska,webm", video, &[("ac3", 6), ("aac", 2)]);
+        mkv_ac3.audio[1].default = true;
+        assert_eq!(native_audio_stream(&mkv_ac3), Some(1));
+
+        let silent = probe("matroska,webm", video, &[]);
+        assert_eq!(native_audio_stream(&silent), None);
     }
 }

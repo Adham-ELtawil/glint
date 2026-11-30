@@ -1114,6 +1114,92 @@ video::cue {
   height: 18px;
 }
 
+/* Settings rows with a second line (why a track is unavailable). */
+.settings-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.settings-note {
+  color: var(--dim);
+  font-size: 11px;
+}
+.settings-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.settings-row:disabled:hover {
+  background: transparent;
+}
+.settings-divider {
+  height: 1px;
+  margin: 6px 0;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Custom equalizer: ten vertical sliders, like a hardware EQ. */
+.settings.is-wide {
+  width: 372px;
+}
+.eq-bands {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2px;
+  padding: 12px 10px 4px;
+}
+.eq-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.eq-value,
+.eq-freq {
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.eq-value {
+  color: #fff;
+}
+.eq-slider {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 22px;
+  height: 132px;
+  margin: 0;
+  accent-color: var(--progress);
+  cursor: pointer;
+}
+.eq-slider:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.eq-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px 4px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.eq-reset {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.eq-reset:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
 .context {
   z-index: 12;
 }

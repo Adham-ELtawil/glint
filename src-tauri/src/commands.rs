@@ -1,15 +1,16 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::State;
 
 use crate::ffmpeg::Tools;
+use crate::ffmpeg::subs::{self, SubtitleCache};
 use crate::home::scan::FolderScan;
 use crate::home::{FolderInfo, MediaInfo};
 use crate::library::{self, Inspection};
 use crate::media_server::MediaServer;
-use crate::playback::{self, FrameDto, PlaybackDto};
+use crate::playback::{self, AudioChoiceDto, FrameDto, PlaybackDto};
 
 pub struct AppState {
     pub media: MediaServer,
@@ -65,6 +66,59 @@ pub fn open_dto(media: &MediaServer, tools: &Tools, path: &str) -> Result<Opened
     let inspection = library::inspect(PathBuf::from(path).as_path())?;
     let playback = playback::decide(media, tools, &inspection.path);
     to_dto(media, inspection, playback)
+}
+
+/// Plays the open file with another audio track (see [`playback::choose_audio`]).
+#[tauri::command]
+pub async fn select_audio_track(
+    state: State<'_, AppState>,
+    path: String,
+    index: usize,
+) -> Result<AudioChoiceDto, String> {
+    let media = state.media.clone();
+    let tools = state.tools.clone();
+    let Some(file) = media.registered_path(Path::new(&path)) else {
+        return Err("Open the video first.".into());
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        playback::choose_audio(&media, &tools, &file, index)
+    })
+    .await
+    .map_err(|_| "Couldn't switch the audio track.".to_string())?
+}
+
+/// One embedded subtitle track as WebVTT, from the cache or extracted with
+/// the bundled ffmpeg. Reading a big file can take a while, so it runs on a
+/// blocking worker.
+#[tauri::command]
+pub async fn extract_subtitle(
+    state: State<'_, AppState>,
+    cache: State<'_, SubtitleCache>,
+    path: String,
+    index: usize,
+) -> Result<String, String> {
+    let Some(file) = state.media.registered_path(Path::new(&path)) else {
+        return Err("Open the video first.".into());
+    };
+    let Some(ffmpeg) = state.tools.ffmpeg.clone() else {
+        return Err("Glint's FFmpeg is missing. Reinstall Glint to show these subtitles.".into());
+    };
+    let cache = cache.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let entry = cache.entry(&file, index);
+        if let Some(vtt) = entry.as_deref().and_then(|entry| cache.read(entry)) {
+            return Ok(vtt);
+        }
+        let vtt = subs::extract(&ffmpeg, &file, index)?;
+        // Only if the file is still the version the name was taken from.
+        if let Some(entry) = entry.filter(|entry| cache.entry(&file, index).as_ref() == Some(entry))
+        {
+            cache.write(&entry, &vtt);
+        }
+        Ok(vtt)
+    })
+    .await
+    .map_err(|_| "That subtitle track couldn't be read.".to_string())?
 }
 
 /// A Home thumbnail through ffmpeg when the webview can't decode the file.

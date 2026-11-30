@@ -1,4 +1,27 @@
 import type { Chapter } from "./chapters";
+import { defaultEq, type EqSettings } from "./equalizer";
+
+/** A subtitle choice in the menu: a file next to the video, or a track inside it. */
+export interface SubtitleChoice {
+  id: string;
+  label: string;
+  /** Inside the video file (extracted on first use). */
+  embedded?: boolean;
+  /** Listed, but Glint can't show it (image subtitles). */
+  disabled?: boolean;
+  /** Why it is disabled. */
+  note?: string | null;
+  /** Being read from the video file. */
+  loading?: boolean;
+}
+
+export interface AudioChoice {
+  index: number;
+  label: string;
+  /** Language tag, for "Prefer … in every video". */
+  language: string | null;
+  disabled: boolean;
+}
 
 export type PlayerPhase = "empty" | "loading" | "ready" | "error";
 
@@ -18,7 +41,7 @@ export interface PlayerState {
   chapters: Chapter[];
   hasNext: boolean;
   nextFilename: string | null;
-  tracks: { id: string; label: string }[];
+  tracks: SubtitleChoice[];
   activeTrackId: string | null;
   captionsOn: boolean;
   errorTitle: string | null;
@@ -32,6 +55,14 @@ export interface PlayerState {
   convertNote: string | null;
   /** Seconds the subtitles are shifted by (G / H); positive is later. */
   subtitleDelay: number;
+  /** Audio tracks inside the file; the menu shows them when there are two or more. */
+  audioTracks: AudioChoice[];
+  activeAudioTrack: number | null;
+  /** True while Glint reopens the file with another audio track. */
+  switchingAudio: boolean;
+  /** Preferred audio language for every video (a tag such as "ara"), or null. */
+  audioLanguage: string | null;
+  equalizer: EqSettings;
 }
 
 export type FlashEffect =
@@ -40,7 +71,8 @@ export type FlashEffect =
   | { kind: "seek"; direction: -1 | 1; label: string }
   | { kind: "volume"; label: string }
   | { kind: "rate"; label: string }
-  | { kind: "subtitle"; label: string };
+  | { kind: "subtitle"; label: string }
+  | { kind: "audio"; label: string };
 
 export function initialState(): PlayerState {
   return {
@@ -70,5 +102,10 @@ export function initialState(): PlayerState {
     boosting: false,
     convertNote: null,
     subtitleDelay: 0,
+    audioTracks: [],
+    activeAudioTrack: null,
+    switchingAudio: false,
+    audioLanguage: null,
+    equalizer: defaultEq(),
   };
 }
