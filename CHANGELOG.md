@@ -9,16 +9,12 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 ### Added
 
 - **Audio equalizer.** Open **Settings → Equalizer** and pick **Bass Boost**, **Vocal**, **Movie** or **Treble**, or choose **Custom** and set ten bands yourself (32 Hz to 16 kHz, ±15 dB). Boosted bands really get louder, a limiter keeps loud scenes from distorting, 5.1 sound stays 5.1, and Glint remembers your equalizer for every video. **Off** plays the sound untouched. Suggested by our community.
-- **Subtitles inside the video.** MKV and MP4 files that carry their own subtitles now list them under **Settings → Subtitles**, next to subtitle files. Glint reads a track the first time you pick it and remembers it, so it opens instantly next time. Text subtitles (SRT, ASS/SSA, WebVTT, MP4 timed text) are supported; ASS styling such as colors and positions is shown as plain text. Picture-based subtitles from Blu-ray and DVD (PGS, VobSub) are listed but not supported yet. Forced tracks are never turned on by themselves.
+- **Subtitles inside the video.** MKV files that carry their own subtitles now list them under **Settings → Subtitles**, next to subtitle files. Glint reads a track the first time you pick it and remembers it, so it opens instantly next time. Text subtitles (SRT, ASS/SSA, WebVTT) are supported; ASS styling such as colors and positions is shown as plain text. Picture-based subtitles from Blu-ray and DVD (PGS, VobSub) are listed but not supported yet. Text subtitles inside MP4 files will come in a later update. Forced tracks are never turned on by themselves.
 - **Choose the audio track.** Videos with more than one audio track (another language, a commentary) show **Settings → Audio track**. Switching keeps your place, and Glint remembers the track for each video. **Prefer … in every video** picks that language automatically whenever a video has it.
 
 ### Changed
 
 - Glint now checks for updates by itself at most once a day, on the first launch of the day, instead of on every launch. **Help → Check for updates…** still checks whenever you ask.
-
-### Fixed
-
-- Subtitles inside MP4 files can now be read: Glint's FFmpeg build (`ffmpeg-9.0.2-glint3`) adds the MP4 timed-text decoder that `glint2` was missing.
 
 ## [0.2.3] - 2026-11-21
 
