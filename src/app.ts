@@ -2,6 +2,7 @@ import "@fontsource/roboto/400.css";
 import "@fontsource/roboto/500.css";
 import "@fontsource/roboto/700.css";
 import { selfUpdates, storeUpdater } from "./distribution";
+import { dailyCheckGate } from "./update/daily";
 import { createHistoryStore, type HistoryEntry } from "./home/history-store";
 import { offlineLibrary, type FolderScan, type LibraryFolder } from "./home/library";
 import { buildHomeModel, pathKey, samePath } from "./home/model";
@@ -118,6 +119,8 @@ export async function start(root: HTMLElement): Promise<void> {
   const updates = native
     ? new UpdateController(selfUpdate ? desktop.desktopUpdater : storeUpdater, {
         currentVersion: APP_VERSION,
+        // The GitHub build checks by itself at most once a day (local date).
+        autoCheckGate: dailyCheckGate(localStorage),
         render: (state) => {
           updateToast.render(state);
           updateShown = state.kind !== "idle";
