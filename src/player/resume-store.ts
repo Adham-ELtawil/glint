@@ -9,6 +9,8 @@ export interface StoredFile {
   rate: PlaybackRate;
   /** Subtitle delay in seconds, when it isn't 0. */
   subtitleDelay?: number;
+  /** The audio track picked for this file (`-map 0:a:<n>`), when one was picked. */
+  audioTrack?: number;
   updatedAt: number;
 }
 
@@ -17,6 +19,8 @@ export interface StoredPrefs {
   muted: boolean;
   rate: PlaybackRate;
   captions: boolean;
+  /** Audio language to pick when a file has several tracks (e.g. "ara"), or null. */
+  audioLanguage: string | null;
   files: Record<string, StoredFile>;
 }
 
@@ -25,10 +29,15 @@ export interface ResumeStore {
   file(id: string): StoredFile | null;
   updateFile(
     id: string,
-    patch: Partial<Omit<StoredFile, "updatedAt" | "rate">> & { rate?: number },
+    patch: Partial<Omit<StoredFile, "updatedAt" | "rate" | "audioTrack">> & {
+      rate?: number;
+      /** null forgets the picked track. */
+      audioTrack?: number | null;
+    },
   ): void;
   setDefaults(patch: { volume?: number; muted?: boolean; rate?: number }): void;
   setCaptions(on: boolean): void;
+  setAudioLanguage(language: string | null): void;
   /** Drop one file's saved position and settings. */
   forget(id: string): void;
   /** Drop every file's saved position; keeps the default volume, mute, speed. */
@@ -113,12 +122,18 @@ export function createResumeStore(storage: ResumeStorage, key = RESUME_STORAGE_K
       // Per file only: a delay fits one subtitle file, not the next video.
       const delay = clampSubtitleDelay(patch.subtitleDelay ?? previous?.subtitleDelay ?? 0);
       if (delay !== 0) next.subtitleDelay = delay;
+      const track = patch.audioTrack !== undefined ? patch.audioTrack : previous?.audioTrack;
+      if (validTrack(track)) next.audioTrack = track;
       const files = prune({ ...prefs.files, [id]: next }, MAX_FILES);
       prefs = { ...prefs, files };
       save();
     },
     setCaptions(on) {
       prefs = { ...prefs, captions: on };
+      save();
+    },
+    setAudioLanguage(language) {
+      prefs = { ...prefs, audioLanguage: cleanLanguage(language) };
       save();
     },
     forget(id) {
@@ -189,6 +204,7 @@ function read(storage: Pick<Storage, "getItem">, key: string): StoredPrefs {
       muted: typeof parsed.muted === "boolean" ? parsed.muted : empty.muted,
       rate: typeof parsed.rate === "number" ? clampRate(parsed.rate) : empty.rate,
       captions: typeof parsed.captions === "boolean" ? parsed.captions : empty.captions,
+      audioLanguage: cleanLanguage(parsed.audioLanguage),
       files: prune(files, MAX_FILES),
     };
   } catch {
@@ -210,7 +226,18 @@ function sanitizeFile(value: unknown): StoredFile | null {
   const delay =
     typeof record.subtitleDelay === "number" ? clampSubtitleDelay(record.subtitleDelay) : 0;
   if (delay !== 0) file.subtitleDelay = delay;
+  if (validTrack(record.audioTrack)) file.audioTrack = record.audioTrack;
   return file;
+}
+
+function validTrack(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < 100;
+}
+
+function cleanLanguage(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const tag = value.trim().toLowerCase().replace(/_/g, "-");
+  return /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(tag) ? tag : null;
 }
 
 function prune(files: Record<string, StoredFile>, max: number): Record<string, StoredFile> {
@@ -226,6 +253,7 @@ function defaultPrefs(): StoredPrefs {
     muted: false,
     rate: 1,
     captions: true,
+    audioLanguage: null,
     files: {},
   };
 }

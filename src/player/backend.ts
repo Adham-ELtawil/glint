@@ -1,4 +1,5 @@
 import type { MediaSource } from "../model/media";
+import type { EqSettings } from "./equalizer";
 
 export type PlaybackKind = "html5" | "libmpv";
 
@@ -53,6 +54,8 @@ export interface PlaybackBackend {
   setMuted(muted: boolean): void;
   setRate(rate: number): void;
   setSubtitles(track: SubtitleCueTrack | null): void;
+  /** Optional: the audio equalizer (Web Audio in the HTML5 engine). */
+  setEqualizer?(settings: EqSettings): void;
   getSnapshot(): PlaybackSnapshot;
   /** Optional: decoded picture so far, for the native-playback safety net. */
   videoHealth?(): VideoHealth;

@@ -30,6 +30,33 @@ export interface MediaSource {
   unsupported?: UnsupportedFormat | null;
   /** A video that plays without sound because Glint can't decode its audio (the codec). */
   droppedAudio?: string | null;
+  /** The audio track (index into `OpenedMedia.audioTracks`) this source plays. */
+  audioTrack?: number | null;
+}
+
+/** An audio stream inside the file (`-map 0:a:<index>`). */
+export interface AudioTrackInfo {
+  index: number;
+  codec: string;
+  channels: number;
+  language: string | null;
+  title: string | null;
+  default: boolean;
+  /** Glint can play it (copied or converted). */
+  playable: boolean;
+}
+
+/** A subtitle stream inside the file (`-map 0:s:<index>`). */
+export interface EmbeddedSubtitleInfo {
+  index: number;
+  codec: string;
+  kind: "text" | "image" | "other";
+  language: string | null;
+  title: string | null;
+  default: boolean;
+  forced: boolean;
+  /** Glint can show it (text, and its FFmpeg has a decoder for it). */
+  supported: boolean;
 }
 
 /** A codec Glint's bundled ffmpeg can't decode (ffmpeg's codec name, e.g. `adpcm_yamaha`). */
@@ -58,6 +85,10 @@ export interface OpenedMedia {
   subtitles: SubtitleFile[];
   chaptersText: string | null;
   chaptersFormat: "json" | "vtt" | null;
+  /** Audio streams inside the file (desktop app only). */
+  audioTracks?: AudioTrackInfo[];
+  /** Subtitle streams inside the file (desktop app only). */
+  embeddedSubtitles?: EmbeddedSubtitleInfo[];
 }
 
 export function extensionOf(filename: string): string {

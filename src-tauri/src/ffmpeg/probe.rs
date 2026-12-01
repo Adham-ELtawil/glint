@@ -27,11 +27,45 @@ pub struct AudioStream {
     pub decodable: bool,
 }
 
+/// Whether an embedded subtitle track can become WebVTT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubtitleKind {
+    /// SubRip, ASS/SSA, WebVTT, MP4 timed text: text Glint can show.
+    Text,
+    /// PGS, VobSub, DVB: pictures, which WebVTT can't carry.
+    Image,
+    /// Anything else (teletext, EIA-608 in a stream, unknown codecs).
+    Other,
+}
+
+impl SubtitleKind {
+    pub fn of(codec: &str) -> Self {
+        match codec {
+            "subrip" | "srt" | "ass" | "ssa" | "webvtt" | "mov_text" | "text" => Self::Text,
+            "hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub" => Self::Image,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Image => "image",
+            Self::Other => "other",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubtitleStream {
     pub codec: String,
     pub language: Option<String>,
     pub title: Option<String>,
+    pub default: bool,
+    /// Meant to show only foreign-language parts. Glint lists these but never
+    /// turns one on by itself.
+    pub forced: bool,
+    pub kind: SubtitleKind,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -146,11 +180,17 @@ pub fn parse(json: &str) -> Result<Probe, String> {
                 default: stream.disposition.get("default").copied().unwrap_or(0) != 0,
                 decodable: has_decoder(stream.sample_fmt.as_ref()),
             }),
-            Some("subtitle") => subtitles.push(SubtitleStream {
-                codec,
-                language: tag("language"),
-                title: tag("title"),
-            }),
+            Some("subtitle") => {
+                let flag = |name: &str| stream.disposition.get(name).copied().unwrap_or(0) != 0;
+                subtitles.push(SubtitleStream {
+                    kind: SubtitleKind::of(&codec),
+                    default: flag("default"),
+                    forced: flag("forced"),
+                    codec,
+                    language: tag("language"),
+                    title: tag("title"),
+                })
+            }
             _ => {}
         }
     }
@@ -193,7 +233,7 @@ pub fn run(ffprobe: &Path, path: &Path) -> Result<Probe, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{SubtitleKind, parse};
 
     #[test]
     fn reads_streams_and_skips_cover_art() {
@@ -246,6 +286,29 @@ mod tests {
         .video
         .unwrap();
         assert!(video.decodable);
+    }
+
+    #[test]
+    fn reads_subtitle_flags_and_kinds() {
+        let json = r#"{
+          "streams": [
+            {"index":0,"codec_type":"subtitle","codec_name":"subrip","disposition":{"default":1,"forced":0},"tags":{"language":"eng"}},
+            {"index":1,"codec_type":"subtitle","codec_name":"ass","disposition":{"default":0,"forced":1},"tags":{"language":"jpn","title":"Signs"}},
+            {"index":2,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle","tags":{"language":"fre"}},
+            {"index":3,"codec_type":"subtitle","codec_name":"mov_text"},
+            {"index":4,"codec_type":"subtitle","codec_name":"dvb_teletext"}
+          ]
+        }"#;
+        let subs = parse(json).unwrap().subtitles;
+        assert_eq!(subs.len(), 5);
+        assert!(subs[0].default && !subs[0].forced);
+        assert_eq!(subs[0].kind, SubtitleKind::Text);
+        assert!(subs[1].forced && !subs[1].default);
+        assert_eq!(subs[1].title.as_deref(), Some("Signs"));
+        assert_eq!(subs[2].kind, SubtitleKind::Image);
+        assert_eq!(subs[3].kind, SubtitleKind::Text);
+        assert_eq!(subs[4].kind, SubtitleKind::Other);
+        assert!(!subs[4].default && !subs[4].forced);
     }
 
     #[test]

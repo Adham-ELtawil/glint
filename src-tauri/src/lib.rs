@@ -86,6 +86,8 @@ pub fn run() {
             commands::save_thumbnail,
             commands::media_url,
             commands::ffmpeg_frame,
+            commands::select_audio_track,
+            commands::extract_subtitle,
             commands::open_project_page,
             #[cfg(all(desktop, feature = "self-update"))]
             updates::check_update,
@@ -102,6 +104,12 @@ pub fn run() {
                 })
                 .ok();
             app.manage(home);
+            let subtitles = app
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("glint"))
+                .join("subtitles");
+            app.manage(ffmpeg::subs::SubtitleCache::new(subtitles));
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title("Glint");
             }

@@ -2,6 +2,7 @@ import "@fontsource/roboto/400.css";
 import "@fontsource/roboto/500.css";
 import "@fontsource/roboto/700.css";
 import { selfUpdates, storeUpdater } from "./distribution";
+import { dailyCheckGate } from "./update/daily";
 import { createHistoryStore, type HistoryEntry } from "./home/history-store";
 import { offlineLibrary, type FolderScan, type LibraryFolder } from "./home/library";
 import { buildHomeModel, pathKey, samePath } from "./home/model";
@@ -67,6 +68,12 @@ export async function start(root: HTMLElement): Promise<void> {
     toggleMute: () => player.toggleMute(),
     toggleCaptions: () => player.toggleCaptions(),
     selectTrack: (id) => player.selectTrack(id),
+    selectAudioTrack: (index) => void player.selectAudioTrack(index),
+    setAudioLanguage: (language) => player.setAudioLanguage(language),
+    setEqualizerEnabled: (on) => player.setEqualizerEnabled(on),
+    setEqualizerPreset: (id) => player.setEqualizerPreset(id),
+    setEqualizerGain: (band, db) => player.setEqualizerGain(band, db),
+    resetEqualizer: () => player.resetEqualizer(),
     setRate: (rate) => player.setRate(rate),
     next: () => void playNext(),
     toggleFullscreen: () => player.toggleFullscreen(),
@@ -112,6 +119,8 @@ export async function start(root: HTMLElement): Promise<void> {
   const updates = native
     ? new UpdateController(selfUpdate ? desktop.desktopUpdater : storeUpdater, {
         currentVersion: APP_VERSION,
+        // The GitHub build checks by itself at most once a day (local date).
+        autoCheckGate: dailyCheckGate(localStorage),
         render: (state) => {
           updateToast.render(state);
           updateShown = state.kind !== "idle";
@@ -152,26 +161,34 @@ export async function start(root: HTMLElement): Promise<void> {
   const view = new PlayerView(root, actions, native);
   root.append(updateToast.root, starCard.root);
   backend.attach(view.videoSlot);
-  player = new PlayerController(backend, store, {
-    onState: (state) => {
-      view.render(state);
-      updates?.setFullscreen(state.fullscreen);
-      fullscreen = state.fullscreen;
-      star.setCovered(updateShown || fullscreen);
-      star.notePlayback(state.playing && !state.buffering);
-      // A finished video is a calm moment to ask.
-      if (state.ended && !state.fullscreen) star.offer();
+  player = new PlayerController(
+    backend,
+    store,
+    {
+      onState: (state) => {
+        view.render(state);
+        updates?.setFullscreen(state.fullscreen);
+        fullscreen = state.fullscreen;
+        star.setCovered(updateShown || fullscreen);
+        star.notePlayback(state.playing && !state.buffering);
+        // A finished video is a calm moment to ask.
+        if (state.ended && !state.fullscreen) star.offer();
+      },
+      onFlash: (effect) => view.flash(effect),
+      onTitle: (filename) => void setTitle(filename),
+      onFullscreen: (on) => void applyFullscreen(on),
+      onTheater: (on) => void applyTheater(on),
+      onProgress: (id, position, duration) => history.progress(id, position, duration),
+      onSource: (source) => {
+        playing = source.path ? { path: source.path, filename: source.filename } : null;
+        view.setPreviewSource(source);
+      },
     },
-    onFlash: (effect) => view.flash(effect),
-    onTitle: (filename) => void setTitle(filename),
-    onFullscreen: (on) => void applyFullscreen(on),
-    onTheater: (on) => void applyTheater(on),
-    onProgress: (id, position, duration) => history.progress(id, position, duration),
-    onSource: (source) => {
-      playing = source.path ? { path: source.path, filename: source.filename } : null;
-      view.setPreviewSource(source);
+    {
+      tracks: native ? desktop.desktopTracks : undefined,
+      eqStorage: localStorage,
     },
-  });
+  );
 
   const home = new HomeView(homeActions, thumbs);
   view.stage.append(home.root);

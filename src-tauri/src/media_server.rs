@@ -120,6 +120,20 @@ impl MediaServer {
         Ok(self.url(&token))
     }
 
+    /// Whether `path` is a file the user opened in this session (registered
+    /// for playback), so commands never read arbitrary files.
+    pub fn is_registered(&self, path: &Path) -> bool {
+        self.registered_path(path).is_some()
+    }
+
+    /// The registered (canonical) path for `path`, to use from then on
+    /// instead of what the caller sent.
+    pub fn registered_path(&self, path: &Path) -> Option<PathBuf> {
+        let canon = path.canonicalize().ok()?;
+        let files = self.shared.files.lock().expect("media registry");
+        files.values().find(|stored| **stored == canon).cloned()
+    }
+
     fn url(&self, token: &str) -> String {
         format!("http://127.0.0.1:{}/media/{token}", self.port)
     }

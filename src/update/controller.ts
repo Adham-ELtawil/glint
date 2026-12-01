@@ -1,3 +1,4 @@
+import type { AutoCheckGate } from "./daily";
 import {
   applyDownloadEvent,
   checkFailureOf,
@@ -17,6 +18,8 @@ export interface UpdateControllerOptions {
   render: (state: UpdateState) => void;
   /** Called right before the installer may quit the app. */
   beforeInstall?: () => void;
+  /** Limits the startup check (once per day); manual checks never ask it. */
+  autoCheckGate?: AutoCheckGate;
   setTimer?: (fn: () => void, ms: number) => number;
   clearTimer?: (id: number) => void;
 }
@@ -46,8 +49,9 @@ export class UpdateController {
     return this.state;
   }
 
-  /** Schedules the silent startup check. */
+  /** Schedules the silent startup check, unless one already ran today. */
   scheduleAutoCheck(delayMs = AUTO_CHECK_DELAY_MS): void {
+    if (this.options.autoCheckGate && !this.options.autoCheckGate.due()) return;
     this.setTimer(() => void this.check(false), delayMs);
   }
 
@@ -70,6 +74,8 @@ export class UpdateController {
       );
       return;
     }
+    // Only a check that reached GitHub uses up the day; offline tries again.
+    if (!manual) this.options.autoCheckGate?.done();
     if (run !== this.run) return;
     if (found) {
       this.set({
