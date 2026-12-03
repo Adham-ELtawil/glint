@@ -9,6 +9,7 @@ import { tagKey } from "../home/tags";
 import { isTypingTarget } from "../player/shortcuts";
 import type { Thumb } from "../home/thumbnails";
 import { brandMarkLarge, icon, type IconName } from "./icons";
+import { ChildSections, splitByChild } from "../home/sections";
 
 export interface HomeActions {
   play(path: string, options: { fromStart: boolean }): void;
@@ -327,7 +328,19 @@ export class HomeView {
     } else {
       if (hasHistory) blocks.push(this.buildHistory(model, live));
       if (model.scanning && model.sections.length === 0) blocks.push(skeletonShelf(this.columns));
-      for (const section of model.sections) blocks.push(this.buildSection(model, section, live));
+      for (const section of model.sections) {
+        const childs = splitByChild(section);
+        const hasChildren = childs.length > 1;
+        for (const part of childs) {
+          blocks.push(this.buildSection(
+             model,
+             { ...section, videos: part.videos },
+             live,
+             false,
+             { child: part.child, hasChildren },
+          ));
+        }
+      }
       if (model.native) blocks.push(this.buildAddFolder());
     }
     this.content.replaceChildren(...blocks);
@@ -551,14 +564,26 @@ export class HomeView {
     section: HomeSection,
     live: Set<string>,
     searching = false,
+    childs: ChildSections = {},
   ): HTMLElement {
-    const history = new Map(model.history.map((item) => [pathKey(item.entry.path), item.entry]));
+    const child = childs.child ?? null;
+    const history = new Map(
+	    model.history.map((item) => [pathKey(item.entry.path), item.entry]),
+    );
     const now = Date.now();
     const cards = section.videos.map((video) => {
       const watched = history.get(pathKey(video.path));
-      const kind = [video.subfolder, extensionLabel(video.filename), fileSize(video.size)]
-        .filter(Boolean)
-        .join(" · ");
+      /*
+       * Videos are displayed in separate subfolder shelves, so
+       * including `videoSubfolder` in the metadata is unnecessary.
+       */
+      const kind = childs.hasChildren 
+        ? [extensionLabel(video.filename), fileSize(video.size)]
+            .filter(Boolean)
+            .join(" · ") 
+        : [video.subfolder, extensionLabel(video.filename), fileSize(video.size)]
+            .filter(Boolean)
+            .join(" · ");
       return {
         key: `l:${section.folder.path}:${video.path}`,
         path: video.path,
@@ -610,11 +635,17 @@ export class HomeView {
       note = "No videos here yet.";
     }
     return this.buildShelf({
-      id: `folder:${section.folder.path}`,
-      title: `From ${section.folder.name}`,
+      id: child 
+        ? `folder:${section.folder.path}:${child}` 
+        : `folder:${section.folder.path}`,
+      title: child 
+        ? `${section.folder.name} - ${child}` 
+        : `From ${section.folder.name}`,
       subtitle,
-      titleAttr: section.folder.path,
-      actions: [more],
+      titleAttr: child 
+        ? `${section.folder.path}/${child}` 
+        : section.folder.path,
+      actions: child ? [] : [more],
       cards,
       live,
       note,
