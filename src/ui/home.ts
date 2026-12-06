@@ -332,13 +332,12 @@ export class HomeView {
         const childs = splitByChild(section);
         const hasChildren = childs.length > 1;
         for (const part of childs) {
-          blocks.push(this.buildSection(
-             model,
-             { ...section, videos: part.videos },
-             live,
-             false,
-             { child: part.child, hasChildren },
-          ));
+          blocks.push(
+            this.buildSection(model, { ...section, videos: part.videos }, live, false, {
+              child: part.child,
+              hasChildren,
+            }),
+          );
         }
       }
       if (model.native) blocks.push(this.buildAddFolder());
@@ -567,20 +566,16 @@ export class HomeView {
     childs: ChildSections = {},
   ): HTMLElement {
     const child = childs.child ?? null;
-    const history = new Map(
-	    model.history.map((item) => [pathKey(item.entry.path), item.entry]),
-    );
+    const history = new Map(model.history.map((item) => [pathKey(item.entry.path), item.entry]));
     const now = Date.now();
     const cards = section.videos.map((video) => {
       const watched = history.get(pathKey(video.path));
       /*
        * Videos are displayed in separate subfolder shelves, so
-       * including `videoSubfolder` in the metadata is unnecessary.
+       * including `videoSubfolder` in the subfolder is unnecessary.
        */
-      const kind = childs.hasChildren 
-        ? [extensionLabel(video.filename), fileSize(video.size)]
-            .filter(Boolean)
-            .join(" · ") 
+      const kind = childs.hasChildren
+        ? [extensionLabel(video.filename), fileSize(video.size)].filter(Boolean).join(" · ")
         : [video.subfolder, extensionLabel(video.filename), fileSize(video.size)]
             .filter(Boolean)
             .join(" · ");
@@ -635,17 +630,11 @@ export class HomeView {
       note = "No videos here yet.";
     }
     return this.buildShelf({
-      id: child 
-        ? `folder:${section.folder.path}:${child}` 
-        : `folder:${section.folder.path}`,
-      title: child 
-        ? `${section.folder.name} - ${child}` 
-        : `From ${section.folder.name}`,
+      id: child ? `folder:${section.folder.path}:${child}` : `folder:${section.folder.path}`,
+      title: child ? `${section.folder.name} - ${child}` : `From ${section.folder.name}`,
       subtitle,
-      titleAttr: child 
-        ? `${section.folder.path}/${child}` 
-        : section.folder.path,
-      actions: child ? [] : [more],
+      titleAttr: child ? `${section.folder.path}/${child}` : section.folder.path,
+      actions: childs.showRemove ? [] : [more],
       cards,
       live,
       note,

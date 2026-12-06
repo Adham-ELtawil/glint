@@ -3,10 +3,7 @@ import { LibraryVideo } from "../src/home/library";
 import { HomeSection } from "../src/ui/home";
 import { splitByChild } from "../src/home/sections";
 
-function createVideo(
-  filename: string,
-  subfolder: string,
-): LibraryVideo {
+function createVideo(filename: string, subfolder: string): LibraryVideo {
   return {
     path: `${filename}`,
     filename,
@@ -35,35 +32,21 @@ describe("splitByChild", () => {
 
   it("groups videos by their first subfolder", () => {
     const result = splitByChild(section);
-    expect(result.map((group) => group.child)).toEqual([
-      null,
-      "Animations",
-      "Movies",
-    ]);
+    expect(result.map((group) => group.child)).toEqual([null, "Animations", "Movies"]);
   });
 
   it("includes nested videos in their first-level parent group", () => {
     const result = splitByChild(section);
     const Animations = result.find((group) => group.child === "Animations");
     const movies = result.find((group) => group.child === "Movies");
-    expect(Animations?.videos.map((video) => video.filename)).toEqual([
-      "b.mp4",
-      "c.mp4",
-    ]);
-    expect(movies?.videos.map((video) => video.filename)).toEqual([
-      "d.mp4",
-      "e.mp4",
-    ]);
+    expect(Animations?.videos.map((video) => video.filename)).toEqual(["b.mp4", "c.mp4"]);
+    expect(movies?.videos.map((video) => video.filename)).toEqual(["d.mp4", "e.mp4"]);
   });
 
   it("does not create separate sections for nested folders", () => {
     const result = splitByChild(section);
-    expect(result.some(
-      (group) => group.child === "Animations/Season 1",
-    )).toBe(false);
-    expect(result.some(
-      (group) => group.child === "Movies/Action",
-    )).toBe(false);
+    expect(result.some((group) => group.child === "Animations/Season 1")).toBe(false);
+    expect(result.some((group) => group.child === "Movies/Action")).toBe(false);
   });
 
   it("keeps all fixture videos without losing or duplicating them", () => {

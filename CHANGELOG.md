@@ -4,7 +4,7 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ## [Unreleased]
 
-### Changed 
+### Changed
 
 - **Home-screen Playlist Sections** Videos in subfolders are now grouped into separate sections on the Home screen. For example, videos in `videos/animations` and `videos/movies` will appear in their respective sections instead of being mixed into a single playlist. Nested folders are grouped under their first-level parent folder. Currently, only one level of subfolder nesting is supported.
 
