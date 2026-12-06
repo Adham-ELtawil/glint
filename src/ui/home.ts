@@ -337,7 +337,7 @@ export class HomeView {
             this.buildSection(model, { ...section, videos: part.videos }, live, false, {
               child: part.child,
               hasChildren,
-              showRemove: i !== 0,
+              showRemove: i === 0, // if i is 0 then true
             }),
           );
         }
@@ -636,7 +636,7 @@ export class HomeView {
       title: child ? `${section.folder.name} - ${child}` : `From ${section.folder.name}`,
       subtitle,
       titleAttr: child ? `${section.folder.path}/${child}` : section.folder.path,
-      actions: childs.showRemove ? [] : [more],
+      actions: childs.showRemove ? [more] : [],
       cards,
       live,
       note,
