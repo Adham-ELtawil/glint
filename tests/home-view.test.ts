@@ -234,7 +234,7 @@ describe("Home hover previews", () => {
     expect(play).not.toHaveBeenCalled();
   });
 
-  it("does not start a preview with reduced motion", async () => {
+  it("still previews when Windows reports reduced motion (Animation effects off)", async () => {
     vi.spyOn(window, "matchMedia").mockReturnValue({
       matches: true,
       addEventListener: vi.fn(),
@@ -242,8 +242,8 @@ describe("Home hover previews", () => {
     const { preview, card, previewUrl } = makePreviews();
     enter(card("one.mp4"));
     await waited();
-    expect(previewUrl).not.toHaveBeenCalled();
-    expect(preview()).toBeNull();
+    expect(previewUrl).toHaveBeenCalledWith("/v/one.mp4");
+    expect(preview()).not.toBeNull();
   });
 });
 

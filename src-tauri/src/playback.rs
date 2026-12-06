@@ -224,12 +224,31 @@ pub fn decide(media: &MediaServer, tools: &Tools, path: &Path) -> PlaybackDto {
     with_tracks(dto, tools, &probe, Some(&chosen))
 }
 
+/// Whether Home may play a hover preview of `path` in the webview.
+///
+/// ffprobe rules out HEVC and files the webview can't open itself. When it
+/// can't answer (missing, or it fails on an odd file), the extension decides:
+/// the webview already decoded this file for its thumbnail, and a preview that
+/// fails to play just falls back to the still thumbnail.
 pub fn can_preview(tools: &Tools, path: &Path) -> bool {
-    tools
+    let probe = tools
         .ffprobe
         .as_deref()
-        .and_then(|ffprobe| probe::run(ffprobe, path).ok())
-        .is_some_and(|probe| previewable(&probe))
+        .and_then(|ffprobe| probe::run(ffprobe, path).ok());
+    match probe {
+        Some(probe) => previewable(&probe),
+        None => previewable_by_extension(path),
+    }
+}
+
+fn previewable_by_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["mp4", "m4v", "webm"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
 }
 
 fn previewable(probe: &Probe) -> bool {
@@ -426,6 +445,24 @@ mod tests {
         let mut audio_only = probe(mp4, "h264", &[("aac", 2)]);
         audio_only.video = None;
         assert!(!previewable(&audio_only));
+    }
+
+    #[test]
+    fn home_preview_without_ffprobe_goes_by_extension() {
+        let no_tools = Tools::new(None, None);
+        assert!(can_preview(
+            &no_tools,
+            Path::new("C:/Videos/Screen Recording.MP4")
+        ));
+        assert!(can_preview(&no_tools, Path::new("a.m4v")));
+        assert!(can_preview(&no_tools, Path::new("a.webm")));
+        assert!(!can_preview(&no_tools, Path::new("a.mkv")));
+        assert!(!can_preview(&no_tools, Path::new("a.avi")));
+        assert!(!can_preview(&no_tools, Path::new("noext")));
+        // An ffprobe that can't run counts as unavailable, not as "no".
+        let broken = Tools::new(None, Some(std::path::PathBuf::from("/nonexistent/ffprobe")));
+        assert!(can_preview(&broken, Path::new("clip.mp4")));
+        assert!(!can_preview(&broken, Path::new("clip.mkv")));
     }
 
     fn server_and_file() -> (MediaServer, std::path::PathBuf) {

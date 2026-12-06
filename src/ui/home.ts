@@ -94,7 +94,6 @@ export class HomeView {
   private readonly tagBar: HTMLElement;
   private activeTag: string | null = null;
   private readonly preview = new HoverPreview<HTMLElement>();
-  private readonly reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
   constructor(
     private readonly actions: HomeActions,
@@ -145,9 +144,6 @@ export class HomeView {
       { passive: true },
     );
     window.addEventListener("blur", () => this.preview.leave());
-    this.reducedMotion?.addEventListener("change", () => {
-      if (this.reducedMotion?.matches) this.preview.leave();
-    });
     this.root.addEventListener("contextmenu", (event) => {
       // No browser menu on the home screen; cards open their own.
       if (!(event.target instanceof Element) || !event.target.closest(".card")) {
@@ -863,7 +859,10 @@ export class HomeView {
     });
     if (this.previewUrl && previewKind(data.filename, data.available) === "native") {
       card.addEventListener("mouseenter", () => {
-        if (!this.visible || this.reducedMotion?.matches) return;
+        // Not gated on prefers-reduced-motion: Windows "Animation effects: off"
+        // maps to it, and a muted four-second clip the user asked for by
+        // hovering isn't the kind of motion that setting is about.
+        if (!this.visible) return;
         this.preview.enter(thumb, (signal) => void this.startPreview(thumb, data.path, signal));
       });
       card.addEventListener("mouseleave", () => this.preview.leave(thumb));
