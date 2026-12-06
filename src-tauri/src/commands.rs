@@ -274,7 +274,10 @@ pub async fn home_preview_url(
     let tools = state.tools.clone();
     let file = PathBuf::from(path);
     tauri::async_runtime::spawn_blocking(move || {
-        if !library::is_video_path(&file) || !file.is_file() || !playback::can_preview(&tools, &file) {
+        if !library::is_video_path(&file)
+            || !file.is_file()
+            || !playback::can_preview(&tools, &file)
+        {
             return None;
         }
         media.register(&file).ok()
