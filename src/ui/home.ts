@@ -330,12 +330,14 @@ export class HomeView {
       if (model.scanning && model.sections.length === 0) blocks.push(skeletonShelf(this.columns));
       for (const section of model.sections) {
         const childs = splitByChild(section);
-        const hasChildren = childs.length > 1;
-        for (const part of childs) {
+        const hasChildren = childs.some((part) => part.child !== null);
+        for (let i = 0; i < childs.length; i++) {
+          const part = childs[i];
           blocks.push(
             this.buildSection(model, { ...section, videos: part.videos }, live, false, {
               child: part.child,
               hasChildren,
+              showRemove: i !== 0,
             }),
           );
         }
