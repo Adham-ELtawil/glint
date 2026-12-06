@@ -2,11 +2,15 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HistoryEntry } from "../src/home/history-store";
+import { HOVER_DELAY_MS } from "../src/home/hover-preview";
 import type { Thumb } from "../src/home/thumbnails";
 import { brandMarkLarge } from "../src/ui/icons";
 import { HomeView, type HomeActions, type HomeModel } from "../src/ui/home";
 
-function makeHome(thumb: Thumb = { kind: "fallback", duration: null, missing: false }) {
+function makeHome(
+  thumb: Thumb = { kind: "fallback", duration: null, missing: false },
+  previewUrl?: (path: string) => Promise<string | null>,
+) {
   const actions = {
     play: vi.fn(),
     openFile: vi.fn(),
@@ -16,7 +20,7 @@ function makeHome(thumb: Thumb = { kind: "fallback", duration: null, missing: fa
     clearHistory: vi.fn(),
   } satisfies HomeActions;
   const source = { get: vi.fn(async () => thumb) };
-  const view = new HomeView(actions, source);
+  const view = new HomeView(actions, source, previewUrl);
   document.body.append(view.root);
   view.show();
   return { view, actions, source, root: view.root };
@@ -52,6 +56,8 @@ function model(patch: Partial<HomeModel> = {}): HomeModel {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
@@ -97,6 +103,147 @@ describe("home empty state", () => {
     view.render(model({ scanning: true }));
     expect(root.querySelector(".home-empty")).toBeNull();
     expect(root.querySelector(".skeleton, [class*='skeleton']")).not.toBeNull();
+  });
+});
+
+describe("Home hover previews", () => {
+  function makePreviews(
+    previewUrl = vi.fn(async (_path: string): Promise<string | null> => "/media/preview"),
+  ) {
+    vi.useFakeTimers();
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const load = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    const { view, root } = makeHome(undefined, previewUrl);
+    view.render(
+      model({
+        sections: [
+          {
+            folder,
+            videos: [video("one.mp4"), video("two.webm"), video("three.mkv")],
+            truncated: false,
+          },
+        ],
+        history: [{ entry: entry("missing.mp4", 1, 10), available: false }],
+      }),
+    );
+    const card = (name: string) =>
+      root.querySelector(`[data-path="/v/${name}"].thumb`)!.closest(".card")!;
+    const preview = () => root.querySelector<HTMLVideoElement>(".thumb-preview");
+    return { view, root, preview, card, previewUrl, play, pause, load };
+  }
+
+  const enter = (card: Element) => card.dispatchEvent(new MouseEvent("mouseenter"));
+  const leave = (card: Element) => card.dispatchEvent(new MouseEvent("mouseleave"));
+  const waited = () => vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);
+
+  it("plays muted inside the thumbnail, loops the clip and unloads on mouseleave", async () => {
+    const { preview, card, previewUrl, play, pause, load } = makePreviews();
+    enter(card("one.mp4"));
+    await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS - 1);
+    expect(previewUrl).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(previewUrl).toHaveBeenCalledWith("/v/one.mp4");
+    const overlay = preview()!;
+    expect(overlay.muted).toBe(true);
+    expect(overlay.playsInline).toBe(true);
+    expect(overlay.getAttribute("src")).toBe("/media/preview");
+    Object.defineProperties(overlay, {
+      duration: { value: 100 },
+      videoWidth: { value: 640 },
+      videoHeight: { value: 360 },
+    });
+    overlay.dispatchEvent(new Event("loadedmetadata"));
+    expect(overlay.currentTime).toBe(20);
+    expect(play).toHaveBeenCalledOnce();
+    overlay.dispatchEvent(new Event("playing"));
+    const thumb = overlay.parentElement!;
+    expect(thumb.classList.contains("is-previewing")).toBe(true);
+    overlay.currentTime = 24;
+    overlay.dispatchEvent(new Event("timeupdate"));
+    expect(overlay.currentTime).toBe(20);
+    leave(card("one.mp4"));
+    expect(preview()).toBeNull();
+    expect(pause).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledOnce();
+    expect(overlay.hasAttribute("src")).toBe(false);
+    expect(thumb.classList.contains("is-previewing")).toBe(false);
+    expect(thumb.querySelector(".thumb-img")).not.toBeNull();
+  });
+
+  it("does not mount a late preview after moving to another card", async () => {
+    const finish: { first?: (url: string) => void } = {};
+    const resolver = vi.fn(async (path: string): Promise<string | null> =>
+      path.endsWith("one.mp4")
+        ? new Promise((resolve) => {
+            finish.first = resolve;
+          })
+        : "/media/two",
+    );
+    const { root, preview, card } = makePreviews(resolver);
+    enter(card("one.mp4"));
+    await waited();
+    enter(card("two.webm"));
+    await waited();
+    finish.first!("/media/one");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.querySelectorAll(".thumb-preview")).toHaveLength(1);
+    expect(preview()?.getAttribute("src")).toBe("/media/two");
+    leave(card("two.webm"));
+  });
+
+  it("stops when the window blurs, Home scrolls, or the player opens", async () => {
+    const { view, root, preview, card } = makePreviews();
+    for (const stop of [
+      () => window.dispatchEvent(new Event("blur")),
+      () => root.dispatchEvent(new Event("scroll")),
+      () => view.hide(),
+    ]) {
+      enter(card("one.mp4"));
+      await waited();
+      expect(preview()).not.toBeNull();
+      stop();
+      expect(preview()).toBeNull();
+    }
+  });
+
+  it("leaves missing or unsupported videos on their still thumbnails", async () => {
+    const { preview, card, previewUrl } = makePreviews(vi.fn(async () => null));
+    enter(card("missing.mp4"));
+    enter(card("three.mkv"));
+    await waited();
+    expect(previewUrl).not.toHaveBeenCalled();
+    enter(card("one.mp4"));
+    await waited();
+    expect(previewUrl).toHaveBeenCalledOnce();
+    expect(preview()).toBeNull();
+  });
+
+  it("unloads video elements the webview cannot play or that have no video track", async () => {
+    const { preview, card, play } = makePreviews();
+    const first = card("one.mp4");
+    enter(first);
+    await waited();
+    preview()!.dispatchEvent(new Event("error"));
+    expect(preview()).toBeNull();
+    enter(first);
+    await waited();
+    Object.defineProperty(preview()!, "duration", { value: 100 });
+    preview()!.dispatchEvent(new Event("loadedmetadata"));
+    expect(preview()).toBeNull();
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it("still previews when Windows reports reduced motion (Animation effects off)", async () => {
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+    } as unknown as MediaQueryList);
+    const { preview, card, previewUrl } = makePreviews();
+    enter(card("one.mp4"));
+    await waited();
+    expect(previewUrl).toHaveBeenCalledWith("/v/one.mp4");
+    expect(preview()).not.toBeNull();
   });
 });
 

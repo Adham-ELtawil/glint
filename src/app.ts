@@ -32,7 +32,7 @@ import changelog from "../CHANGELOG.md?raw";
 import { APP_VERSION } from "./version";
 
 /** A rescan on returning home is skipped if the last one is this recent. */
-const RESCAN_AFTER_MS = 15_000;
+const RESCAN_AFTER_MS = 3_000;
 
 export async function start(root: HTMLElement): Promise<void> {
   const native = desktop.isTauri();
@@ -85,6 +85,12 @@ export async function start(root: HTMLElement): Promise<void> {
     endBoost: () => player.endBoost(),
     filesDropped: (files) => void onFiles(files),
     goHome: () => showHome(),
+    refreshHome: library.available
+      ? () => {
+          void refreshAvailability();
+          void rescan();
+        }
+      : undefined,
     addFolder: () => void addFolder(),
     clearHistory: () => {
       showHome();
@@ -190,13 +196,13 @@ export async function start(root: HTMLElement): Promise<void> {
     },
   );
 
-  const home = new HomeView(homeActions, thumbs);
+  const home = new HomeView(homeActions, thumbs, native ? desktop.homePreviewUrl : undefined);
   view.stage.append(home.root);
   const tagDialog = new TagDialog(root);
   history.subscribe(() => renderHome());
   tags.subscribe(() => renderHome());
   window.addEventListener("focus", () => {
-    if (home.visible && Date.now() - lastScan > RESCAN_AFTER_MS) void rescan();
+    if (home.visible) rescanIfStale();
   });
 
   document.addEventListener("fullscreenchange", () => {
@@ -238,6 +244,7 @@ export async function start(root: HTMLElement): Promise<void> {
 
   function renderHome(): void {
     if (!home.visible) return;
+    view.setHomeScanning(scanning);
     home.render(
       buildHomeModel({
         native: library.available,
@@ -281,7 +288,7 @@ export async function start(root: HTMLElement): Promise<void> {
     void refreshAvailability();
     star.notePlayback(false);
     star.offer();
-    if (library.available && Date.now() - lastScan > RESCAN_AFTER_MS) void rescan();
+    rescanIfStale();
   }
 
   function showPlayer(): void {
@@ -310,9 +317,15 @@ export async function start(root: HTMLElement): Promise<void> {
     }
   }
 
+  function rescanIfStale(): void {
+    if (scanRun === 0 || (!scanning && Date.now() - lastScan >= RESCAN_AFTER_MS)) void rescan();
+  }
+
   async function rescan(): Promise<void> {
     if (!library.available) return;
     const run = ++scanRun;
+    scanning = true;
+    renderHome();
     try {
       const nextFolders = await library.folders();
       const nextScans = await library.scan();

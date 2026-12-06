@@ -265,6 +265,27 @@ pub fn media_url(state: State<'_, AppState>, path: String) -> Result<String, Str
     state.media.register(&file)
 }
 
+#[tauri::command]
+pub async fn home_preview_url(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Option<String>, String> {
+    let media = state.media.clone();
+    let tools = state.tools.clone();
+    let file = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || {
+        if !library::is_video_path(&file)
+            || !file.is_file()
+            || !playback::can_preview(&tools, &file)
+        {
+            return None;
+        }
+        media.register(&file).ok()
+    })
+    .await
+    .map_err(|_| "Couldn't read that file.".to_string())
+}
+
 /// Glint's GitHub page, opened by "Star on GitHub". Fixed here so the page
 /// can't ask Glint to open any other address.
 pub const PROJECT_URL: &str = "https://github.com/Adham-ELtawil/glint";

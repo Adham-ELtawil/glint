@@ -85,6 +85,7 @@ pub fn run() {
             commands::media_info,
             commands::save_thumbnail,
             commands::media_url,
+            commands::home_preview_url,
             commands::ffmpeg_frame,
             commands::select_audio_track,
             commands::extract_subtitle,
