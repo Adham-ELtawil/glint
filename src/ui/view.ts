@@ -47,6 +47,7 @@ export interface ViewActions {
   endBoost(): void;
   filesDropped(files: File[]): void;
   goHome(): void;
+  refreshHome?(): void;
   addFolder(): void;
   clearHistory(): void;
   /** Absent in the Microsoft Store build, which the Store updates. */
@@ -165,8 +166,10 @@ export class PlayerView {
   private drop!: HTMLElement;
   private titleEl!: HTMLElement;
   private homeBtn!: HTMLButtonElement;
+  private refreshBtn!: HTMLButtonElement;
   stage!: HTMLElement;
   private homeActive = false;
+  private homeScanning = false;
   /** The pointer is over the top bar, which keeps it (and the controls) up. */
   private menubarHover = false;
   private menuButtons: Record<MenuName, HTMLButtonElement> = {
@@ -202,7 +205,7 @@ export class PlayerView {
     this.timeTotal.textContent = pair.total;
     this.chapterTitle.textContent = state.chapterTitle ?? "";
     this.chapterEl.hidden = !state.chapterTitle;
-    this.titleEl.textContent = this.homeActive ? "" : (state.filename ?? "Glint");
+    this.paintTitle();
 
     const ratio = state.duration > 0 ? state.currentTime / state.duration : 0;
     this.progress.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
@@ -442,13 +445,28 @@ export class PlayerView {
     this.homeActive = on;
     this.root.classList.toggle("is-home", on);
     this.homeBtn.setAttribute("aria-current", on ? "page" : "false");
-    this.titleEl.textContent = on ? "" : (this.state?.filename ?? "Glint");
+    this.refreshBtn.hidden = !on || !this.actions.refreshHome;
+    this.paintTitle();
     if (on) {
       this.closeMenus();
       this.closeSettings();
       this.context.hidden = true;
       this.clearFeedback();
     }
+  }
+
+  setHomeScanning(on: boolean): void {
+    this.homeScanning = on;
+    this.refreshBtn.setAttribute("aria-busy", String(on));
+    this.paintTitle();
+  }
+
+  private paintTitle(): void {
+    this.titleEl.textContent = this.homeActive
+      ? this.homeScanning
+        ? "Scanning…"
+        : ""
+      : (this.state?.filename ?? "Glint");
   }
 
   isHomeActive(): boolean {
@@ -473,12 +491,19 @@ export class PlayerView {
     this.homeBtn.dataset.tip = "Home";
     this.homeBtn.innerHTML = icon("home");
     this.homeBtn.addEventListener("click", () => this.actions.goHome());
+    this.refreshBtn = button("home-nav home-refresh", "Refresh (F5)", "refresh");
+    this.refreshBtn.dataset.tip = "Refresh (F5)";
+    this.refreshBtn.hidden = true;
+    this.refreshBtn.addEventListener("click", () => {
+      if (this.homeActive) this.actions.refreshHome?.();
+    });
     this.menuButtons.file = menuButton("File");
     this.menuButtons.playback = menuButton("Playback");
     this.menuButtons.view = menuButton("View");
     this.menuButtons.help = menuButton("Help");
     nav.append(
       this.homeBtn,
+      this.refreshBtn,
       this.menuButtons.file,
       this.menuButtons.playback,
       this.menuButtons.view,
@@ -871,6 +896,11 @@ export class PlayerView {
   }
 
   private onKey(event: KeyboardEvent): void {
+    if (this.homeActive && this.root.isConnected && event.key === "F5") {
+      event.preventDefault();
+      if (!event.repeat) this.actions.refreshHome?.();
+      return;
+    }
     // A dialog (tag editor) owns the keyboard while it is open.
     if (inModal(event.target)) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o" && !event.shiftKey) {

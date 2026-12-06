@@ -1441,7 +1441,8 @@ video::cue {
   pointer-events: none;
 }
 .thumb.is-loaded::after,
-.thumb.is-fallback::after {
+.thumb.is-fallback::after,
+.thumb.is-previewing::after {
   display: none;
 }
 @keyframes shimmer {
@@ -1453,13 +1454,22 @@ video::cue {
   }
 }
 
-.thumb-img {
+.thumb-img,
+.thumb-preview {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   opacity: 0;
+}
+.thumb-preview {
+  pointer-events: none;
+}
+.thumb.is-previewing .thumb-preview {
+  opacity: 1;
+}
+.thumb-img {
   transition:
     opacity 0.3s ease,
     transform 0.4s cubic-bezier(0.2, 0, 0, 1);
@@ -1569,7 +1579,8 @@ video::cue {
   transform: none;
 }
 .card.is-unavailable .thumb-play,
-.card.is-skeleton .thumb-play {
+.card.is-skeleton .thumb-play,
+.thumb.is-previewing .thumb-play {
   display: none;
 }
 

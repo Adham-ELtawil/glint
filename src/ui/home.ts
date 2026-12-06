@@ -1,6 +1,7 @@
 import type { HistoryEntry } from "../home/history-store";
 import { parentName, watchedRatio } from "../home/history-store";
 import { badgeTime, extensionLabel, fileSize, relativeTime, titleOf } from "../home/format";
+import { HoverPreview, previewClip, previewKind } from "../home/hover-preview";
 import { collapsedCount, columnsFor, gutterFor } from "../home/layout";
 import type { LibraryFolder, LibraryVideo } from "../home/library";
 import { pathKey } from "../home/model";
@@ -92,10 +93,13 @@ export class HomeView {
   private query = "";
   private readonly tagBar: HTMLElement;
   private activeTag: string | null = null;
+  private readonly preview = new HoverPreview<HTMLElement>();
+  private readonly reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
   constructor(
     private readonly actions: HomeActions,
     private readonly source: ThumbSource,
+    private readonly previewUrl?: (path: string) => Promise<string | null>,
   ) {
     this.root = el("div", "home");
     this.root.hidden = true;
@@ -132,7 +136,18 @@ export class HomeView {
       this.resize.observe(this.root);
     }
     this.root.addEventListener("keydown", (event) => this.onKey(event));
-    this.root.addEventListener("scroll", () => this.closeMenu(), { passive: true });
+    this.root.addEventListener(
+      "scroll",
+      () => {
+        this.closeMenu();
+        this.preview.leave();
+      },
+      { passive: true },
+    );
+    window.addEventListener("blur", () => this.preview.leave());
+    this.reducedMotion?.addEventListener("change", () => {
+      if (this.reducedMotion?.matches) this.preview.leave();
+    });
     this.root.addEventListener("contextmenu", (event) => {
       // No browser menu on the home screen; cards open their own.
       if (!(event.target instanceof Element) || !event.target.closest(".card")) {
@@ -185,6 +200,7 @@ export class HomeView {
   }
 
   hide(): void {
+    this.preview.leave();
     this.root.hidden = true;
     this.closeMenu();
     this.closeDialog();
@@ -280,6 +296,7 @@ export class HomeView {
   }
 
   render(model: HomeModel): void {
+    this.preview.leave();
     this.model = model;
     this.closeMenu();
     const blocks: HTMLElement[] = [];
@@ -837,12 +854,21 @@ export class HomeView {
 
     main.addEventListener("click", () => {
       if (!data.available) return;
+      this.preview.leave();
       this.actions.play(data.path, { fromStart: false });
     });
     card.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       this.openMenu(data, event.clientX, event.clientY, main);
     });
+    if (this.previewUrl && previewKind(data.filename, data.available) === "native") {
+      card.addEventListener("mouseenter", () => {
+        if (!this.visible || this.reducedMotion?.matches) return;
+        this.preview.enter(thumb, (signal) => void this.startPreview(thumb, data.path, signal));
+      });
+      card.addEventListener("mouseleave", () => this.preview.leave(thumb));
+      main.addEventListener("blur", () => this.preview.leave(thumb));
+    }
 
     const known = this.thumbs.get(data.path);
     if (known) this.applyThumb(thumb, known);
@@ -851,6 +877,68 @@ export class HomeView {
     else if (this.observer) this.observer.observe(thumb);
     else void this.load(thumb);
     return card;
+  }
+
+  private async startPreview(thumb: HTMLElement, path: string, signal: AbortSignal): Promise<void> {
+    const url = await this.previewUrl?.(path).catch(() => null);
+    if (!url || signal.aborted || !thumb.isConnected) return;
+
+    const video = el("video", "thumb-preview");
+    video.setAttribute("aria-hidden", "true");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.crossOrigin = "anonymous";
+
+    const stop = () => {
+      if (!signal.aborted) this.preview.leave(thumb);
+    };
+    const play = () => void video.play().catch(stop);
+    let clip: ReturnType<typeof previewClip> = null;
+    video.addEventListener(
+      "loadedmetadata",
+      () => {
+        clip = previewClip(video.duration);
+        if (!clip || !video.videoWidth || !video.videoHeight) {
+          stop();
+          return;
+        }
+        video.currentTime = clip.start;
+        play();
+      },
+      { once: true, signal },
+    );
+    video.addEventListener(
+      "timeupdate",
+      () => {
+        if (clip && !video.seeking && video.currentTime >= clip.end) video.currentTime = clip.start;
+      },
+      { signal },
+    );
+    video.addEventListener(
+      "ended",
+      () => {
+        if (!clip) return;
+        video.currentTime = clip.start;
+        play();
+      },
+      { signal },
+    );
+    video.addEventListener("playing", () => thumb.classList.add("is-previewing"), { signal });
+    video.addEventListener("error", stop, { signal });
+    signal.addEventListener(
+      "abort",
+      () => {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+        video.remove();
+        thumb.classList.remove("is-previewing");
+      },
+      { once: true },
+    );
+    thumb.insertBefore(video, thumb.querySelector(".thumb-badge"));
+    video.src = url;
   }
 
   private onVisible(entries: IntersectionObserverEntry[]): void {

@@ -224,6 +224,22 @@ pub fn decide(media: &MediaServer, tools: &Tools, path: &Path) -> PlaybackDto {
     with_tracks(dto, tools, &probe, Some(&chosen))
 }
 
+pub fn can_preview(tools: &Tools, path: &Path) -> bool {
+    tools
+        .ffprobe
+        .as_deref()
+        .and_then(|ffprobe| probe::run(ffprobe, path).ok())
+        .is_some_and(|probe| previewable(&probe))
+}
+
+fn previewable(probe: &Probe) -> bool {
+    probe
+        .video
+        .as_ref()
+        .is_some_and(|video| video.codec != "hevc")
+        && plan(probe, false).mode == Mode::Native
+}
+
 fn decide_with(media: &MediaServer, path: &Path, probe: &Probe, chosen: Plan) -> PlaybackDto {
     if chosen.mode == Mode::Native {
         // If the webview fails after all, the stream that replaces it keeps
@@ -397,6 +413,19 @@ mod tests {
                 .collect(),
             subtitles: vec![],
         }
+    }
+
+    #[test]
+    fn home_preview_requires_a_video_playable_without_ffmpeg_or_hevc() {
+        let mp4 = "mov,mp4,m4a,3gp,3g2,mj2";
+        assert!(previewable(&probe(mp4, "h264", &[("aac", 2)])));
+        assert!(previewable(&probe("matroska,webm", "vp9", &[("opus", 2)])));
+        assert!(!previewable(&probe(mp4, "hevc", &[("aac", 2)])));
+        assert!(!previewable(&probe(mp4, "h264", &[("ac3", 2)])));
+        assert!(!previewable(&probe("avi", "h264", &[])));
+        let mut audio_only = probe(mp4, "h264", &[("aac", 2)]);
+        audio_only.video = None;
+        assert!(!previewable(&audio_only));
     }
 
     fn server_and_file() -> (MediaServer, std::path::PathBuf) {
