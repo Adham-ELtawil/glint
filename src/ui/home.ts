@@ -337,7 +337,7 @@ export class HomeView {
             this.buildSection(model, { ...section, videos: part.videos }, live, false, {
               child: part.child,
               hasChildren,
-              showRemove: i === 0, // if i is 0 then true
+              showRemove: i === 0,
             }),
           );
         }
@@ -574,7 +574,7 @@ export class HomeView {
       const watched = history.get(pathKey(video.path));
       /*
        * Videos are displayed in separate subfolder shelves, so
-       * including `videoSubfolder` in the subfolder is unnecessary.
+       * including `videoSubfolder` in the metadata is unnecessary.
        */
       const kind = childs.hasChildren
         ? [extensionLabel(video.filename), fileSize(video.size)].filter(Boolean).join(" · ")

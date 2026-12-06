@@ -1,6 +1,6 @@
 /** Child Section Helper for home-screen cards. */
 
-import { HomeSection } from "../ui/home";
+import type { HomeSection } from "../ui/home";
 import { LibraryVideo } from "./library";
 
 export interface ChildSections {
@@ -15,11 +15,12 @@ export function splitByChild(
   const top: LibraryVideo[] = [];
   const groups = new Map<string, LibraryVideo[]>();
   for (const video of section.videos) {
-    if (!video.subfolder) top.push(video);
+    const child = video.subfolder.split(/[\\/]/).filter(Boolean)[0];
+    if (!child) top.push(video);
     else {
-      const group = groups.get(video.subfolder);
+      const group = groups.get(child);
       if (group) group.push(video);
-      else groups.set(video.subfolder, [video]);
+      else groups.set(child, [video]);
     }
   }
   const children = [...groups.entries()]
@@ -30,6 +31,6 @@ export function splitByChild(
       }),
     )
     .map(([child, videos]) => ({ child, videos }));
-  if (top.length === 0) return children;
+  if (top.length === 0 && children.length > 0) return children;
   return [{ child: null, videos: top }, ...children];
 }
