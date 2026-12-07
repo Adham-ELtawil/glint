@@ -91,6 +91,10 @@ export async function openPath(path: string): Promise<OpenedMedia> {
   return fromDto(dto);
 }
 
+export function homePreviewUrl(path: string): Promise<string | null> {
+  return invoke<string | null>("home_preview_url", { path });
+}
+
 export async function readSubtitle(path: string): Promise<SubtitleFile> {
   const dto = await invoke<SubtitleDto>("read_subtitle", { path });
   const format = dto.format === "vtt" ? "vtt" : "srt";

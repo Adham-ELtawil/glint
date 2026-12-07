@@ -24,6 +24,7 @@ export type IconName =
   | "chevron"
   | "back"
   | "home"
+  | "refresh"
   | "close"
   | "plus"
   | "folder"
@@ -102,6 +103,7 @@ const GLYPHS: Record<IconName, Glyph> = {
   home: {
     body: `<path ${LINE} d="M3.6 10.4 12 3.6l8.4 6.8v8.4a1.6 1.6 0 0 1-1.6 1.6h-4v-6h-5.6v6h-4a1.6 1.6 0 0 1-1.6-1.6z"/>`,
   },
+  refresh: { body: `<path ${LINE} d="M20 4v6h-6m5.7 0A8 8 0 1 0 20 14"/>` },
   close: { body: `<path ${LINE} d="m6.4 6.4 11.2 11.2m0-11.2L6.4 17.6"/>` },
   plus: { body: `<path ${LINE} d="M12 5v14M5 12h14"/>` },
   folder: {

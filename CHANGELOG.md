@@ -4,9 +4,17 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-06
+
+### Added
+
+- **Refresh on Home.** Click the Refresh button or press **F5** to rescan your folders without waiting for the next automatic refresh.
+- **Hover previews on Home.** Rest the pointer on a video card to watch a short, muted preview of MP4 and WebM files. MKV, AVI and HEVC keep the still thumbnail. Suggested by our community.
+- **Home-screen playlist sections.** Videos in subfolders such as `videos/animations` and `videos/movies` now appear in separate sections. Deeper folders are grouped under their first-level parent. Contributed by our community.
+
 ### Changed
 
-- **Home-screen Playlist Sections** Videos in subfolders are now grouped into separate sections on the Home screen. For example, videos in `videos/animations` and `videos/movies` will appear in their respective sections instead of being mixed into a single playlist. Nested folders are grouped under their first-level parent folder. Currently, only one level of subfolder nesting is supported.
+- **Faster automatic refresh.** Glint rescans when you return to Home or refocus its window if at least 3 seconds have passed since the last scan, down from 15 seconds.
 
 ## [0.2.4] - 2026-12-01
 
@@ -173,7 +181,8 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 - Saved position, volume, mute, and speed for each file.
 - NSIS installer with file associations and WebView2 bootstrapper.
 
-[Unreleased]: https://github.com/Adham-ELtawil/glint/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/Adham-ELtawil/glint/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/Adham-ELtawil/glint/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Adham-ELtawil/glint/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Adham-ELtawil/glint/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Adham-ELtawil/glint/compare/v0.2.1...v0.2.2
