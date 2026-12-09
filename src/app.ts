@@ -6,6 +6,7 @@ import { dailyCheckGate } from "./update/daily";
 import { createHistoryStore, type HistoryEntry } from "./home/history-store";
 import { offlineLibrary, type FolderScan, type LibraryFolder } from "./home/library";
 import { buildHomeModel, pathKey, samePath } from "./home/model";
+import { loadSubfolderPlaylists, saveSubfolderPlaylists } from "./home/prefs";
 import { createTagStore, suggestTags } from "./home/tags";
 import { ThumbnailService } from "./home/thumbnails";
 import { titleOf } from "./home/format";
@@ -42,6 +43,7 @@ export async function start(root: HTMLElement): Promise<void> {
   const store = createResumeStore(localStorage);
   const history = createHistoryStore(localStorage);
   const tags = createTagStore(localStorage);
+  let subfolderPlaylists = loadSubfolderPlaylists(localStorage);
   // The file in the player, for "Edit tags…" there. Null for a browser blob.
   let playing: { path: string; filename: string } | null = null;
   const library = native ? desktop.desktopLibrary : offlineLibrary;
@@ -89,6 +91,14 @@ export async function start(root: HTMLElement): Promise<void> {
       ? () => {
           void refreshAvailability();
           void rescan();
+        }
+      : undefined,
+    subfolderPlaylists: () => subfolderPlaylists,
+    setSubfolderPlaylists: library.available
+      ? (on) => {
+          subfolderPlaylists = on;
+          saveSubfolderPlaylists(localStorage, on);
+          if (home.visible) void rescan();
         }
       : undefined,
     addFolder: () => void addFolder(),
@@ -253,6 +263,7 @@ export async function start(root: HTMLElement): Promise<void> {
         folders,
         scans,
         scanning,
+        subfolderPlaylists,
         tags: tags.snapshot(),
       }),
     );

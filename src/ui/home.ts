@@ -42,6 +42,7 @@ export interface HomeModel {
   sections: HomeSection[];
   /** The first scan has not answered yet. */
   scanning: boolean;
+  subfolderPlaylists?: boolean;
   /** pathKey → the video's tags. */
   tags?: ReadonlyMap<string, readonly string[]>;
 }
@@ -293,6 +294,10 @@ export class HomeView {
 
   render(model: HomeModel): void {
     this.preview.leave();
+    const subfolderPlaylists = model.subfolderPlaylists ?? true;
+    if (this.model && (this.model.subfolderPlaylists ?? true) !== subfolderPlaylists) {
+      for (const id of this.expanded) if (id.startsWith("folder:")) this.expanded.delete(id);
+    }
     this.model = model;
     this.closeMenu();
     const blocks: HTMLElement[] = [];
@@ -342,6 +347,10 @@ export class HomeView {
       if (hasHistory) blocks.push(this.buildHistory(model, live));
       if (model.scanning && model.sections.length === 0) blocks.push(skeletonShelf(this.columns));
       for (const section of model.sections) {
+        if (!subfolderPlaylists) {
+          blocks.push(this.buildSection(model, section, live, false, { showRemove: true }));
+          continue;
+        }
         const childs = splitByChild(section);
         const hasChildren = childs.some((part) => part.child !== null);
         for (let i = 0; i < childs.length; i++) {

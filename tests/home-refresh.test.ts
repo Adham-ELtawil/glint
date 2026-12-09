@@ -33,6 +33,13 @@ vi.mock("../src/platform/tauri", async (importOriginal) => {
               size: 10,
               modifiedMs: 0,
             },
+            {
+              path: "/videos/Clips/intro.mp4",
+              filename: "intro.mp4",
+              subfolder: "Clips",
+              size: 10,
+              modifiedMs: 0,
+            },
           ],
         },
       ]),
@@ -65,6 +72,19 @@ async function mount() {
     await settle();
   };
   return { root, openPlayer, goHome };
+}
+
+function openSubfolderSetting(root: HTMLElement): HTMLButtonElement {
+  [...root.querySelectorAll<HTMLButtonElement>(".menu-nav button")]
+    .find((button) => button.textContent === "View")!
+    .click();
+  return root.querySelector<HTMLButtonElement>('.menu [role="menuitemcheckbox"]')!;
+}
+
+function folderShelves(root: HTMLElement) {
+  return [...root.querySelectorAll('[data-shelf^="folder:"] .shelf-title')].map(
+    (title) => title.textContent,
+  );
 }
 
 beforeEach(() => {
@@ -139,4 +159,40 @@ it("auto-refreshes on window focus or returning to Home after three seconds", as
   expect(scan).toHaveBeenCalledTimes(2);
   await goHome();
   expect(scan).toHaveBeenCalledTimes(3);
+});
+
+it("checks subfolder playlists by default and regroups Home before the refresh completes", async () => {
+  const { root } = await mount();
+  expect(folderShelves(root)).toEqual(["From Videos", "Videos - Clips"]);
+  const setting = openSubfolderSetting(root);
+  expect(setting.textContent).toBe("Treat subfolders as separate playlists");
+  expect(setting.getAttribute("aria-checked")).toBe("true");
+  expect(setting.querySelector(".check svg")).not.toBeNull();
+
+  setting.click();
+  expect(localStorage.getItem("glint.home.v1")).toBe('{"subfolderPlaylists":false}');
+  expect(root.querySelector<HTMLElement>(".menu")?.hidden).toBe(true);
+  expect(folderShelves(root)).toEqual(["From Videos"]);
+  expect(root.querySelectorAll(".card-main")).toHaveLength(2);
+  await settle();
+  expect(scan).toHaveBeenCalledTimes(2);
+  expect(folderShelves(root)).toEqual(["From Videos"]);
+  const unchecked = openSubfolderSetting(root);
+  expect(unchecked.getAttribute("aria-checked")).toBe("false");
+  expect(unchecked.querySelector(".check svg")).toBeNull();
+});
+
+it("loads the saved setting and applies changes made in the player on return to Home", async () => {
+  localStorage.setItem("glint.home.v1", '{"subfolderPlaylists":false}');
+  const { root, openPlayer, goHome } = await mount();
+  expect(folderShelves(root)).toEqual(["From Videos"]);
+
+  await openPlayer();
+  openSubfolderSetting(root).click();
+  expect(localStorage.getItem("glint.home.v1")).toBe('{"subfolderPlaylists":true}');
+  await settle();
+  expect(scan).toHaveBeenCalledOnce();
+  await goHome();
+  expect(folderShelves(root)).toEqual(["From Videos", "Videos - Clips"]);
+  expect(scan).toHaveBeenCalledOnce();
 });
