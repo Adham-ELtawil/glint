@@ -4,6 +4,16 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- **Choose how Home groups subfolders.** **View → Treat subfolders as separate playlists** is on by default, so each first-level subfolder keeps its own shelf. Turn it off and Home shows one shelf per folder again, with every video under it (the subfolder name shows on each card). The choice is remembered and applies right away. Suggested by our community.
+
+### Fixed
+
+- **Deeply nested videos on Home.** Videos in folders nested more than one level deep now show up on Home.
+- **No more spinner flash when you skip or seek.** Jumping around with the arrow keys or the seek bar used to flash a loading spinner for a split second every time, even for files on your own disk. The spinner now only appears if a video really stalls for more than about a third of a second.
+- **Smoother seeking with hover previews.** The seek-bar preview now pauses for a moment right after you click or skip, so it doesn't compete with the video for the decoder.
+
 ## [0.2.5] - 2026-12-06
 
 ### Added

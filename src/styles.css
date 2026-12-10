@@ -191,6 +191,14 @@ input {
 .menu-item {
   justify-content: space-between;
 }
+.menu:has(.check) .menu-item {
+  position: relative;
+  padding-inline-start: 44px;
+}
+.menu-item > .check {
+  position: absolute;
+  inset-inline-start: 16px;
+}
 .menu-item:hover,
 .settings-row:hover,
 .settings-back:hover {
