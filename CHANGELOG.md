@@ -4,6 +4,8 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-10
+
 ### Added
 
 - **Choose how Home groups subfolders.** **View → Treat subfolders as separate playlists** is on by default, so each first-level subfolder keeps its own shelf. Turn it off and Home shows one shelf per folder again, with every video under it (the subfolder name shows on each card). The choice is remembered and applies right away. Suggested by our community.
