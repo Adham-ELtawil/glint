@@ -161,6 +161,27 @@ it("auto-refreshes on window focus or returning to Home after three seconds", as
   expect(scan).toHaveBeenCalledTimes(3);
 });
 
+it("waits three times the last scan's duration before auto-refreshing again", async () => {
+  const { root, openPlayer, goHome } = await mount();
+  const previous = await scan.mock.results[0]!.value;
+  scan.mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    return previous;
+  });
+  root.querySelector<HTMLButtonElement>(".home-refresh")!.click();
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(scan).toHaveBeenCalledTimes(2);
+
+  await openPlayer();
+  await vi.advanceTimersByTimeAsync(5_999);
+  await goHome();
+  expect(scan).toHaveBeenCalledTimes(2);
+  await openPlayer();
+  await vi.advanceTimersByTimeAsync(1);
+  await goHome();
+  expect(scan).toHaveBeenCalledTimes(3);
+});
+
 it("checks subfolder playlists by default and regroups Home before the refresh completes", async () => {
   const { root } = await mount();
   expect(folderShelves(root)).toEqual(["From Videos", "Videos - Clips"]);

@@ -128,11 +128,37 @@ describe("Home subfolder shelves", () => {
     expect(actions.removeFolder).toHaveBeenCalledWith(folder.path);
   });
 
+  it.each([
+    ["Videos/ggg/a", "ggg/a"],
+    ["Videos\\ggg\\a", "ggg\\a"],
+  ])("shows %s relative to its first-level shelf when grouped", (subfolder, relative) => {
+    const { view, root } = makeHome();
+    const scanned = [
+      video("top.mp4"),
+      video("direct.mp4", "Videos"),
+      video("nested.mp4", subfolder),
+    ];
+    const metadata = (shelf: string) =>
+      [...root.querySelectorAll(`[data-shelf="${shelf}"] .card-meta`)].map(
+        (meta) => meta.textContent,
+      );
+
+    view.render(model(true, scanned));
+    expect(metadata("folder:/videos/MISC")).toEqual(["MP4 · 10 bytes"]);
+    expect(metadata("folder:/videos/MISC:Videos")).toEqual([
+      "MP4 · 10 bytes",
+      `${relative} · MP4 · 10 bytes`,
+    ]);
+
+    view.render(model(false, scanned));
+    expect(metadata("folder:/videos/MISC")).toContain(`${subfolder} · MP4 · 10 bytes`);
+  });
+
   it("does not group a capped scan from a large folder tree when off", () => {
     const { view, titles } = makeHome();
     const split = vi.spyOn(sections, "splitByChild");
     const subfolderCount = 100_000;
-    const scanLimit = 400;
+    const scanLimit = 2_000;
     const sampled = Array.from({ length: scanLimit }, (_, index) =>
       video("clip.mp4", `Folder ${Math.floor((index * subfolderCount) / scanLimit)}`),
     );

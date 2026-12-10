@@ -10,6 +10,7 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ### Fixed
 
+- **Deeply nested videos on Home.** Videos in folders nested more than one level deep now show up on Home.
 - **No more spinner flash when you skip or seek.** Jumping around with the arrow keys or the seek bar used to flash a loading spinner for a split second every time, even for files on your own disk. The spinner now only appears if a video really stalls for more than about a third of a second.
 - **Smoother seeking with hover previews.** The seek-bar preview now pauses for a moment right after you click or skip, so it doesn't compete with the video for the decoder.
 

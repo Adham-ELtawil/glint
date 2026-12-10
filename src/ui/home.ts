@@ -594,15 +594,14 @@ export class HomeView {
     const now = Date.now();
     const cards = section.videos.map((video) => {
       const watched = history.get(pathKey(video.path));
-      /*
-       * Videos are displayed in separate subfolder shelves, so
-       * including `videoSubfolder` in the metadata is unnecessary.
-       */
-      const kind = childs.hasChildren
-        ? [extensionLabel(video.filename), fileSize(video.size)].filter(Boolean).join(" · ")
-        : [video.subfolder, extensionLabel(video.filename), fileSize(video.size)]
-            .filter(Boolean)
-            .join(" · ");
+      const subfolder = child
+        ? video.subfolder.replace(/^[\\/]*[^\\/]+[\\/]*/, "")
+        : childs.hasChildren
+          ? ""
+          : video.subfolder;
+      const kind = [subfolder, extensionLabel(video.filename), fileSize(video.size)]
+        .filter(Boolean)
+        .join(" · ");
       return {
         key: `l:${section.folder.path}:${video.path}`,
         path: video.path,

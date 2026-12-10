@@ -32,7 +32,7 @@ import { takeWhatsNew } from "./update/whats-new";
 import changelog from "../CHANGELOG.md?raw";
 import { APP_VERSION } from "./version";
 
-/** A rescan on returning home is skipped if the last one is this recent. */
+/** Minimum time before another automatic rescan. */
 const RESCAN_AFTER_MS = 3_000;
 
 export async function start(root: HTMLElement): Promise<void> {
@@ -52,6 +52,7 @@ export async function start(root: HTMLElement): Promise<void> {
   let scans: FolderScan[] = [];
   let scanning = library.available;
   let lastScan = 0;
+  let lastScanDurationMs = 0;
   let scanRun = 0;
   const availability = new Map<string, boolean>();
   // Closures in `actions` capture this binding before the view exists, so it
@@ -329,7 +330,8 @@ export async function start(root: HTMLElement): Promise<void> {
   }
 
   function rescanIfStale(): void {
-    if (scanRun === 0 || (!scanning && Date.now() - lastScan >= RESCAN_AFTER_MS)) void rescan();
+    const rescanAfter = Math.max(RESCAN_AFTER_MS, 3 * lastScanDurationMs);
+    if (scanRun === 0 || (!scanning && Date.now() - lastScan >= rescanAfter)) void rescan();
   }
 
   async function rescan(): Promise<void> {
@@ -337,6 +339,7 @@ export async function start(root: HTMLElement): Promise<void> {
     const run = ++scanRun;
     scanning = true;
     renderHome();
+    const startedAt = Date.now();
     try {
       const nextFolders = await library.folders();
       const nextScans = await library.scan();
@@ -349,6 +352,7 @@ export async function start(root: HTMLElement): Promise<void> {
       if (run === scanRun) {
         scanning = false;
         lastScan = Date.now();
+        lastScanDurationMs = lastScan - startedAt;
         renderHome();
       }
     }
