@@ -12,6 +12,8 @@ import { reachedEnd } from "./end";
 import { EqualizerGraph, type EqSettings } from "./equalizer";
 import { MseFeeder } from "./mse-feeder";
 
+export const BUFFERING_DELAY_MS = 300;
+
 /**
  * Plays through the webview's HTML5 media engine (WebView2 on Windows,
  * WebKitGTK on Linux). Formats are whatever that engine can decode — typically
@@ -23,6 +25,7 @@ export class Html5Backend implements PlaybackBackend {
   readonly kind = "html5" as const;
   readonly video: HTMLVideoElement;
   private snapshot: PlaybackSnapshot = emptySnapshot();
+  private bufferingTimer = 0;
   private listeners = new Set<() => void>();
   private trackUrl: string | null = null;
   private trackId: string | null = null;
@@ -51,6 +54,7 @@ export class Html5Backend implements PlaybackBackend {
   }
 
   load(source: MediaSource): Promise<void> {
+    this.clearBuffering();
     this.suppressEnd = false;
     this.clearTracks();
     this.snapshot = {
@@ -81,7 +85,7 @@ export class Html5Backend implements PlaybackBackend {
         this.snapshot.duration = finite(video.duration);
         this.snapshot.width = video.videoWidth;
         this.snapshot.height = video.videoHeight;
-        this.snapshot.buffering = false;
+        this.clearBuffering();
         this.snapshot.errorCode = null;
         this.pullTime();
         this.emit();
@@ -93,7 +97,7 @@ export class Html5Backend implements PlaybackBackend {
         this.snapshot.status = "error";
         this.snapshot.errorCode = code;
         this.snapshot.errorDetail = this.streamFailure;
-        this.snapshot.buffering = false;
+        this.clearBuffering();
         this.emit();
         reject(new Error(`media error ${code}`));
       };
@@ -136,7 +140,7 @@ export class Html5Backend implements PlaybackBackend {
     this.snapshot.status = "error";
     this.snapshot.errorCode = STREAM_ERROR;
     this.snapshot.errorDetail = message;
-    this.snapshot.buffering = false;
+    this.clearBuffering();
     this.emit();
   }
 
@@ -161,11 +165,12 @@ export class Html5Backend implements PlaybackBackend {
     if (this.finishIfEnded()) return;
     this.snapshot.status = "playing";
     this.snapshot.currentTime = finite(this.video.currentTime);
-    this.snapshot.buffering = false;
+    this.clearBuffering();
     this.emit();
   }
 
   pause(): void {
+    this.clearBuffering();
     this.video.pause();
     if (this.snapshot.status !== "ended" && this.snapshot.status !== "error") {
       this.snapshot.status = "paused";
@@ -254,6 +259,7 @@ export class Html5Backend implements PlaybackBackend {
   }
 
   destroy(): void {
+    this.clearBuffering();
     this.detachLoad();
     this.feeder?.dispose();
     this.feeder = null;
@@ -281,11 +287,12 @@ export class Html5Backend implements PlaybackBackend {
     video.addEventListener("playing", () => {
       if (this.finishIfEnded()) return;
       this.snapshot.status = "playing";
-      this.snapshot.buffering = false;
+      this.clearBuffering();
       this.emit();
     });
     video.addEventListener("pause", () => {
       if (this.finishIfEnded()) return;
+      if (this.snapshot.status !== "loading") this.clearBuffering();
       if (this.snapshot.status !== "error") this.snapshot.status = "paused";
       this.pullTime();
     });
@@ -293,23 +300,27 @@ export class Html5Backend implements PlaybackBackend {
       this.markEnded();
     });
     video.addEventListener("seeked", () => {
-      this.snapshot.buffering = false;
+      this.clearBuffering();
       this.noteSeekLanded();
       if (this.finishIfEnded()) return;
       this.pullTime();
     });
     video.addEventListener("canplay", () => {
-      if (this.snapshot.buffering) {
-        this.snapshot.buffering = false;
-        this.emit();
-      }
+      if (this.clearBuffering()) this.emit();
+    });
+    video.addEventListener("error", () => {
+      if (!this.onFail && this.clearBuffering()) this.emit();
     });
     video.addEventListener("waiting", () => {
       if (this.finishIfEnded()) return;
-      if (this.snapshot.status === "playing") {
+      if (this.snapshot.status !== "playing" || this.snapshot.buffering || this.bufferingTimer)
+        return;
+      this.bufferingTimer = window.setTimeout(() => {
+        this.bufferingTimer = 0;
+        if (this.snapshot.status !== "playing" || this.finishIfEnded()) return;
         this.snapshot.buffering = true;
         this.emit();
-      }
+      }, BUFFERING_DELAY_MS);
     });
     video.addEventListener("volumechange", () => {
       this.snapshot.volume = video.volume;
@@ -322,6 +333,14 @@ export class Html5Backend implements PlaybackBackend {
     });
   }
 
+  private clearBuffering(): boolean {
+    window.clearTimeout(this.bufferingTimer);
+    this.bufferingTimer = 0;
+    const wasBuffering = this.snapshot.buffering;
+    this.snapshot.buffering = false;
+    return wasBuffering;
+  }
+
   private pullTime(): void {
     const video = this.video;
     const time = finite(video.currentTime);
@@ -330,7 +349,10 @@ export class Html5Backend implements PlaybackBackend {
     this.snapshot.duration = duration;
     this.snapshot.buffered = bufferedRanges(video);
     this.noteSeekLanded();
-    if (!this.suppressEnd && video.ended) this.snapshot.status = "ended";
+    if (!this.suppressEnd && video.ended) {
+      this.snapshot.status = "ended";
+      this.clearBuffering();
+    }
     this.emit();
   }
 
@@ -356,7 +378,7 @@ export class Html5Backend implements PlaybackBackend {
     this.suppressEnd = false;
     const duration = finite(this.video.duration);
     this.snapshot.status = "ended";
-    this.snapshot.buffering = false;
+    this.clearBuffering();
     if (duration > 0) {
       this.snapshot.duration = duration;
       this.snapshot.currentTime = duration;

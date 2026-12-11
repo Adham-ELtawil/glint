@@ -8,6 +8,7 @@ import {
   frameUrlFor,
   PREVIEW_THROTTLE_MS,
   previewPlanFor,
+  SEEK_PREVIEW_HOLD_MS,
   SeekPreview,
 } from "../src/player/seek-preview";
 
@@ -151,6 +152,71 @@ describe("SeekPreview with the frame route", () => {
     preview.request(10.9, 100);
     expect(frames).toEqual(["blob:frame-2", "blob:frame-1"]);
     expect(requests).toHaveLength(2);
+  });
+
+  it("keeps a request pending until the hold elapses", () => {
+    const { preview, requests, tick } = setup();
+    preview.hold();
+    preview.request(5, 100);
+    tick(SEEK_PREVIEW_HOLD_MS - 1);
+    expect(timers).toHaveLength(1);
+    expect(requests).toHaveLength(0);
+    tick(1);
+    expect(requests.map(({ url }) => url)).toEqual(["http://127.0.0.1:5000/frame/tok1?t=5.5"]);
+  });
+
+  it("extends the throttle to the latest hold without dropping the pending frame", async () => {
+    const { preview, requests, settle, tick } = setup();
+    preview.request(5, 100);
+    preview.request(10, 100);
+    requests[0].resolve(true);
+    await settle();
+    await settle();
+    expect(timers).toHaveLength(1);
+
+    preview.hold();
+    tick(PREVIEW_THROTTLE_MS);
+    expect(requests).toHaveLength(1);
+    preview.hold();
+    tick(SEEK_PREVIEW_HOLD_MS - 1);
+    expect(timers).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    tick(1);
+    expect(requests[1]?.url).toBe("http://127.0.0.1:5000/frame/tok1?t=10.5");
+  });
+
+  it("leaves in-flight and cached frames available during a hold", async () => {
+    const { preview, requests, frames, settle, tick } = setup();
+    preview.request(5, 100);
+    preview.hold();
+    requests[0].resolve(true);
+    await settle();
+    await settle();
+    expect(frames).toEqual(["blob:frame-1"]);
+
+    preview.request(10, 100);
+    preview.request(5, 100);
+    expect(frames).toEqual(["blob:frame-1", "blob:frame-1"]);
+    tick(SEEK_PREVIEW_HOLD_MS);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("clears the hold timer on cancel and source reset", () => {
+    const { preview, requests, tick } = setup();
+    preview.hold();
+    preview.request(5, 100);
+    preview.cancel();
+    expect(timers).toHaveLength(0);
+    tick(SEEK_PREVIEW_HOLD_MS);
+    expect(requests).toHaveLength(0);
+
+    preview.hold();
+    preview.request(10, 100);
+    preview.setSource(null);
+    expect(timers).toHaveLength(0);
+    preview.setSource(stream(true));
+    preview.request(20, 100);
+    expect(requests.map(({ url }) => url)).toEqual(["http://127.0.0.1:5000/frame/tok1?t=20.5"]);
   });
 
   it("revokes frames when the file changes and ignores late answers", async () => {

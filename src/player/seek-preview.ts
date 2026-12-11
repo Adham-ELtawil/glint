@@ -23,6 +23,7 @@ export const PREVIEW_WIDTH = 240;
 export const PREVIEW_CACHE_SIZE = 120;
 /** Minimum time between two frame requests. */
 export const PREVIEW_THROTTLE_MS = 120;
+export const SEEK_PREVIEW_HOLD_MS = 600;
 /** A native seek that never finishes is given up after this long. */
 const SEEK_TIMEOUT_MS = 4000;
 
@@ -113,6 +114,7 @@ export class SeekPreview {
   private busy = false;
   private pending: number | null = null;
   private lastStart = -Infinity;
+  private holdUntil = -Infinity;
   private throttle = 0;
   private failed = false;
   private wanted: number | null = null;
@@ -161,12 +163,17 @@ export class SeekPreview {
     this.pump();
   }
 
+  hold(ms = SEEK_PREVIEW_HOLD_MS): void {
+    this.holdUntil = Math.max(this.holdUntil, this.now() + ms);
+    this.clearThrottle();
+    this.pump();
+  }
+
   /** The tooltip closed: drop any waiting request. */
   cancel(): void {
     this.pending = null;
     this.wanted = null;
-    this.clearTimer(this.throttle);
-    this.throttle = 0;
+    this.clearThrottle();
   }
 
   destroy(): void {
@@ -179,6 +186,7 @@ export class SeekPreview {
     this.busy = false;
     this.failed = false;
     this.lastStart = -Infinity;
+    this.holdUntil = -Infinity;
     this.cache.clear();
     if (this.video) {
       this.video.pause();
@@ -189,22 +197,27 @@ export class SeekPreview {
     this.plan = null;
   }
 
+  private clearThrottle(): void {
+    if (!this.throttle) return;
+    this.clearTimer(this.throttle);
+    this.throttle = 0;
+  }
+
   private pump(): void {
-    if (this.busy || this.pending == null || this.failed) return;
-    const wait = this.lastStart + PREVIEW_THROTTLE_MS - this.now();
+    if (this.busy || this.pending == null || this.failed || this.throttle) return;
+    const now = this.now();
+    const wait = Math.max(this.lastStart + PREVIEW_THROTTLE_MS, this.holdUntil) - now;
     if (wait > 0) {
-      if (!this.throttle) {
-        this.throttle = this.setTimer(() => {
-          this.throttle = 0;
-          this.pump();
-        }, wait);
-      }
+      this.throttle = this.setTimer(() => {
+        this.throttle = 0;
+        this.pump();
+      }, wait);
       return;
     }
     const at = this.pending;
     this.pending = null;
     this.busy = true;
-    this.lastStart = this.now();
+    this.lastStart = now;
     const generation = this.generation;
     void this.make(at).then(
       (url) => {

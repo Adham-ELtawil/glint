@@ -48,6 +48,8 @@ export interface ViewActions {
   filesDropped(files: File[]): void;
   goHome(): void;
   refreshHome?(): void;
+  subfolderPlaylists?(): boolean;
+  setSubfolderPlaylists?(on: boolean): void;
   addFolder(): void;
   clearHistory(): void;
   /** Absent in the Microsoft Store build, which the Store updates. */
@@ -956,6 +958,14 @@ export class PlayerView {
       this.actions.next();
       return;
     }
+    if (
+      action.type === "seek" ||
+      action.type === "seek-ratio" ||
+      action.type === "seek-start" ||
+      action.type === "seek-end"
+    ) {
+      this.preview.hold();
+    }
     this.actions.shortcut(action);
   }
 
@@ -1042,8 +1052,8 @@ export class PlayerView {
 
   private onScrubMove(event: PointerEvent): void {
     if (!this.state || this.state.duration <= 0) return;
-    this.placeTooltip(event);
     if (this.scrubbing) this.seekFromPointer(event);
+    this.placeTooltip(event);
   }
 
   private onScrubEnd(event: PointerEvent): void {
@@ -1064,6 +1074,7 @@ export class PlayerView {
 
   private seekFromPointer(event: PointerEvent): void {
     const ratio = this.ratioFromEvent(event);
+    this.preview.hold();
     this.actions.seekRatio(ratio);
   }
 
@@ -1223,6 +1234,21 @@ export class PlayerView {
           this.homeActive,
         ),
         separator(),
+      );
+      const setSubfolderPlaylists = this.actions.setSubfolderPlaylists?.bind(this.actions);
+      if (setSubfolderPlaylists) {
+        const checked = this.actions.subfolderPlaylists?.() ?? true;
+        this.menu.append(
+          menuItem(
+            "Treat subfolders as separate playlists",
+            "",
+            run(() => setSubfolderPlaylists(!checked)),
+            false,
+            checked,
+          ),
+        );
+      }
+      this.menu.append(
         menuItem(
           "Clear watch history…",
           "",
@@ -1743,11 +1769,20 @@ function menuItem(
   kbd: string,
   onClick: () => void,
   disabled = false,
+  checked?: boolean,
 ): HTMLButtonElement {
   const node = document.createElement("button");
   node.type = "button";
   node.className = "menu-item";
   node.disabled = disabled;
+  if (checked !== undefined) {
+    node.setAttribute("role", "menuitemcheckbox");
+    node.setAttribute("aria-checked", String(checked));
+    const mark = el("span", "check");
+    mark.setAttribute("aria-hidden", "true");
+    if (checked) mark.innerHTML = icon("check");
+    node.append(mark);
+  }
   const text = document.createElement("span");
   text.textContent = label;
   node.append(text);

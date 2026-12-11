@@ -42,6 +42,7 @@ export interface HomeModel {
   sections: HomeSection[];
   /** The first scan has not answered yet. */
   scanning: boolean;
+  subfolderPlaylists?: boolean;
   /** pathKey → the video's tags. */
   tags?: ReadonlyMap<string, readonly string[]>;
 }
@@ -293,6 +294,10 @@ export class HomeView {
 
   render(model: HomeModel): void {
     this.preview.leave();
+    const subfolderPlaylists = model.subfolderPlaylists ?? true;
+    if (this.model && (this.model.subfolderPlaylists ?? true) !== subfolderPlaylists) {
+      for (const id of this.expanded) if (id.startsWith("folder:")) this.expanded.delete(id);
+    }
     this.model = model;
     this.closeMenu();
     const blocks: HTMLElement[] = [];
@@ -342,6 +347,10 @@ export class HomeView {
       if (hasHistory) blocks.push(this.buildHistory(model, live));
       if (model.scanning && model.sections.length === 0) blocks.push(skeletonShelf(this.columns));
       for (const section of model.sections) {
+        if (!subfolderPlaylists) {
+          blocks.push(this.buildSection(model, section, live, false, { showRemove: true }));
+          continue;
+        }
         const childs = splitByChild(section);
         const hasChildren = childs.some((part) => part.child !== null);
         for (let i = 0; i < childs.length; i++) {
@@ -585,15 +594,14 @@ export class HomeView {
     const now = Date.now();
     const cards = section.videos.map((video) => {
       const watched = history.get(pathKey(video.path));
-      /*
-       * Videos are displayed in separate subfolder shelves, so
-       * including `videoSubfolder` in the metadata is unnecessary.
-       */
-      const kind = childs.hasChildren
-        ? [extensionLabel(video.filename), fileSize(video.size)].filter(Boolean).join(" · ")
-        : [video.subfolder, extensionLabel(video.filename), fileSize(video.size)]
-            .filter(Boolean)
-            .join(" · ");
+      const subfolder = child
+        ? video.subfolder.replace(/^[\\/]*[^\\/]+[\\/]*/, "")
+        : childs.hasChildren
+          ? ""
+          : video.subfolder;
+      const kind = [subfolder, extensionLabel(video.filename), fileSize(video.size)]
+        .filter(Boolean)
+        .join(" · ");
       return {
         key: `l:${section.folder.path}:${video.path}`,
         path: video.path,
