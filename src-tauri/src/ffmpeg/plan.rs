@@ -288,6 +288,7 @@ mod tests {
                 })
                 .collect(),
             subtitles: vec![],
+            chapters: vec![],
         }
     }
 

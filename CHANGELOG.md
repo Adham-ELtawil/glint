@@ -4,6 +4,10 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ## [Unreleased]
 
+# Added
+
+- **Embedded chapters in MKV files.** Glint now reads chapter information embedded in MKV files and displays the chapters in the player, so you don't need a separate `.chapters.json` file.
+
 ## [0.2.6] - 2026-12-10
 
 ### Added

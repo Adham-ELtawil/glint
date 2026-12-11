@@ -69,6 +69,12 @@ pub struct SubtitleStream {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ChapterStream {
+    pub start_time: f64,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Probe {
     /// ffprobe's demuxer list, e.g. `mov,mp4,m4a,3gp,3g2,mj2` or `matroska,webm`.
     pub format_name: String,
@@ -78,12 +84,15 @@ pub struct Probe {
     /// In file order, so index `n` is `-map 0:a:n`.
     pub audio: Vec<AudioStream>,
     pub subtitles: Vec<SubtitleStream>,
+    pub chapters: Vec<ChapterStream>,
 }
 
 #[derive(Deserialize)]
 struct RawProbe {
     #[serde(default)]
     streams: Vec<RawStream>,
+    #[serde(default)]
+    chapters: Vec<RawChapter>,
     format: Option<RawFormat>,
 }
 
@@ -107,6 +116,13 @@ struct RawStream {
     duration: Option<String>,
     #[serde(default)]
     disposition: HashMap<String, i64>,
+    #[serde(default)]
+    tags: HashMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct RawChapter {
+    start_time: Option<String>,
     #[serde(default)]
     tags: HashMap<String, String>,
 }
@@ -143,6 +159,20 @@ pub fn parse(json: &str) -> Result<Probe, String> {
     let mut video = None;
     let mut audio = Vec::new();
     let mut subtitles = Vec::new();
+    let chapters = raw
+        .chapters
+        .into_iter()
+        .filter_map(|chapter| {
+            let start_time = number(chapter.start_time.as_ref())?;
+            let title = chapter
+                .tags
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case("title"))
+                .map(|(_, value)| value.clone())
+                .filter(|value| !value.is_empty());
+            Some(ChapterStream { start_time, title })
+        })
+        .collect();
     for stream in raw.streams {
         let codec = stream.codec_name.clone().unwrap_or_default();
         let tag = |key: &str| {
@@ -201,6 +231,7 @@ pub fn parse(json: &str) -> Result<Probe, String> {
         video,
         audio,
         subtitles,
+        chapters,
     })
 }
 
@@ -214,6 +245,7 @@ pub fn run(ffprobe: &Path, path: &Path) -> Result<Probe, String> {
             "json",
             "-show_format",
             "-show_streams",
+            "-show_chapters",
         ])
         .arg(path)
         .stdin(std::process::Stdio::null())
@@ -309,6 +341,25 @@ mod tests {
         assert_eq!(subs[3].kind, SubtitleKind::Text);
         assert_eq!(subs[4].kind, SubtitleKind::Other);
         assert!(!subs[4].default && !subs[4].forced);
+    }
+
+    #[test]
+    fn reads_chapter() {
+        let json = r#"{
+          "chapters": [
+            {"start_time": "0.000000", "tags": {"title": "Opening"}},
+            {"start_time": "120.000000", "tags": {"title": "Part - 1"}},
+            {"start_time": "150.000000"}
+          ]
+        }"#;
+        let probe = parse(json).unwrap();
+        assert_eq!(probe.chapters.len(), 3);
+        assert_eq!(probe.chapters[0].start_time, 0.0);
+        assert_eq!(probe.chapters[0].title.as_deref(), Some("Opening"));
+        assert_eq!(probe.chapters[1].start_time, 120.0);
+        assert_eq!(probe.chapters[1].title.as_deref(), Some("Part - 1"));
+        assert_eq!(probe.chapters[2].start_time, 150.0);
+        assert_eq!(probe.chapters[2].title, None);
     }
 
     #[test]
