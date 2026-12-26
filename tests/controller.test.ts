@@ -538,5 +538,51 @@ describe("held-Space 2x boost", () => {
       expect(sink.state?.phase).toBe("ready");
       expect(sink.state?.convertNote).toBe("Converting video…");
     });
+
+    it("keeps playback rate when load resets media element rate", async () => {
+      const backend = new FakeBackend();
+      const baseLoad = backend.load.bind(backend);
+      backend.load = async (source) => {
+        await baseLoad(source);
+        // Simulate HTMLMediaElement.load() resetting playbackRate to 1.
+        backend.setRate(1);
+      };
+      const sink = new RecordingSink();
+      const player = new PlayerController(backend, createResumeStore(memoryStorage()), sink);
+      await player.open(media("/v/ep1.mp4"));
+      player.setRate(3);
+      expect(backend.getSnapshot().rate).toBe(3);
+
+      await player.open(media("/v/ep2.mp4"));
+      expect(backend.getSnapshot().rate).toBe(3);
+      expect(sink.state?.rate).toBe(3);
+    });
+
+    it("loads embedded chapters sorted and prefers sidecar chapters when present", async () => {
+      const backend = new FakeBackend();
+      const sink = new RecordingSink();
+      const player = new PlayerController(backend, createResumeStore(memoryStorage()), sink);
+
+      await player.open({
+        ...media("/v/movie.mkv"),
+        embeddedChapters: [
+          { startTime: 120, title: "Part 2" },
+          { startTime: -5, title: "Ignored" },
+          { startTime: 0, title: "  Intro  " },
+        ],
+      });
+      expect(sink.state?.chapters).toEqual([
+        { start: 0, title: "Intro" },
+        { start: 120, title: "Part 2" },
+      ]);
+
+      await player.open({
+        ...media("/v/movie2.mkv"),
+        chaptersText: JSON.stringify([{ start: 0, title: "Sidecar" }]),
+        chaptersFormat: "json",
+        embeddedChapters: [{ startTime: 0, title: "Embedded" }],
+      });
+      expect(sink.state?.chapters).toEqual([{ start: 0, title: "Sidecar" }]);
+    });
   });
 });

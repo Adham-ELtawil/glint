@@ -217,6 +217,7 @@ export class Html5Backend implements PlaybackBackend {
   }
 
   setRate(rate: number): void {
+    this.video.defaultPlaybackRate = rate;
     this.video.playbackRate = rate;
     this.video.preservesPitch = true;
     this.snapshot.rate = rate;

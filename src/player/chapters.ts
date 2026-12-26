@@ -12,6 +12,20 @@ export function parseChapters(text: string | null, format: "json" | "vtt" | null
   return chapters;
 }
 
+/** Normalizes embedded chapter metadata into sorted, valid {@link Chapter} items. */
+export function normalizeEmbeddedChapters(
+  raw: readonly { startTime: number; title: string | null }[] | null | undefined,
+): Chapter[] {
+  if (!raw || raw.length === 0) return [];
+  return raw
+    .filter((chapter) => Number.isFinite(chapter.startTime) && chapter.startTime >= 0)
+    .map((chapter) => ({
+      start: chapter.startTime,
+      title: (chapter.title ?? "").trim(),
+    }))
+    .sort((a, b) => a.start - b.start);
+}
+
 export function chapterAt(chapters: readonly Chapter[], time: number): Chapter | null {
   let current: Chapter | null = null;
   for (const chapter of chapters) {

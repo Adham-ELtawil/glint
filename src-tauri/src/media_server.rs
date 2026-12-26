@@ -171,6 +171,9 @@ impl MediaServer {
     }
 }
 
+const STREAM_CHUNK: usize = 128 * 1024;
+const FILE_CHUNK: usize = 64 * 1024;
+
 /// ffmpeg's stdout as a response body. Dropping it (client gone, aborted
 /// fetch, superseded session) drops the child, which kills ffmpeg.
 struct StreamBody {
@@ -178,6 +181,7 @@ struct StreamBody {
     stdout: tokio::process::ChildStdout,
     session: Arc<AtomicU64>,
     id: u64,
+    buf: Vec<u8>,
 }
 
 impl http_body::Body for StreamBody {
@@ -192,8 +196,7 @@ impl http_body::Body for StreamBody {
         if this.session.load(Ordering::SeqCst) != this.id {
             return Poll::Ready(None);
         }
-        let mut buf = vec![0_u8; 128 * 1024];
-        let mut read = ReadBuf::new(&mut buf);
+        let mut read = ReadBuf::new(&mut this.buf);
         match Pin::new(&mut this.stdout).poll_read(cx, &mut read) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(err)) => Poll::Ready(Some(Err(err))),
@@ -225,18 +228,23 @@ async fn stream(
     method: Method,
     request: Request<Body>,
 ) -> Response {
+    let origin = request.headers().get(header::ORIGIN).cloned();
     if method == Method::OPTIONS {
-        return empty(StatusCode::NO_CONTENT);
+        return empty(StatusCode::NO_CONTENT, origin.as_ref());
     }
     if method != Method::GET {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        return text(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+            origin.as_ref(),
+        );
     }
     let entry = {
         let streams = shared.streams.lock().expect("stream registry");
         streams.get(&token).cloned()
     };
     let (Some(entry), Some(ffmpeg)) = (entry, shared.ffmpeg.clone()) else {
-        return text(StatusCode::NOT_FOUND, "not found");
+        return text(StatusCode::NOT_FOUND, "not found", origin.as_ref());
     };
     let start = start_from_query(request.uri().query());
     let id = entry.session.fetch_add(1, Ordering::SeqCst) + 1;
@@ -252,12 +260,20 @@ async fn stream(
         Ok(child) => child,
         Err(err) => {
             eprintln!("couldn't start ffmpeg: {err}");
-            return text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't start ffmpeg");
+            return text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "couldn't start ffmpeg",
+                origin.as_ref(),
+            );
         }
     };
     process::adopt(&child);
     let Some(stdout) = child.stdout.take() else {
-        return text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't start ffmpeg");
+        return text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "couldn't start ffmpeg",
+            origin.as_ref(),
+        );
     };
     if let Some(mut stderr) = child.stderr.take() {
         tokio::spawn(async move {
@@ -273,6 +289,7 @@ async fn stream(
         stdout,
         session: entry.session.clone(),
         id,
+        buf: vec![0_u8; STREAM_CHUNK],
     };
     match Response::builder()
         .status(StatusCode::OK)
@@ -280,8 +297,12 @@ async fn stream(
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::new(body))
     {
-        Ok(response) => with_cors(response),
-        Err(_) => text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't start ffmpeg"),
+        Ok(response) => with_cors(response, origin.as_ref()),
+        Err(_) => text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "couldn't start ffmpeg",
+            origin.as_ref(),
+        ),
     }
 }
 
@@ -293,22 +314,27 @@ async fn frame(
     method: Method,
     request: Request<Body>,
 ) -> Response {
+    let origin = request.headers().get(header::ORIGIN).cloned();
     if method == Method::OPTIONS {
-        return empty(StatusCode::NO_CONTENT);
+        return empty(StatusCode::NO_CONTENT, origin.as_ref());
     }
     if method != Method::GET {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        return text(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+            origin.as_ref(),
+        );
     }
     let path = {
         let streams = shared.streams.lock().expect("stream registry");
         streams.get(&token).map(|entry| entry.path.clone())
     };
     let (Some(path), Some(ffmpeg)) = (path, shared.ffmpeg.clone()) else {
-        return text(StatusCode::NOT_FOUND, "not found");
+        return text(StatusCode::NOT_FOUND, "not found", origin.as_ref());
     };
     let at = start_from_query(request.uri().query());
     let Ok(_permit) = shared.previews.clone().acquire_owned().await else {
-        return text(StatusCode::SERVICE_UNAVAILABLE, "busy");
+        return text(StatusCode::SERVICE_UNAVAILABLE, "busy", origin.as_ref());
     };
     let child = match process::tokio_command(&ffmpeg)
         .args(preview_args(&path, at))
@@ -318,13 +344,25 @@ async fn frame(
         .spawn()
     {
         Ok(child) => child,
-        Err(_) => return text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't start ffmpeg"),
+        Err(_) => {
+            return text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "couldn't start ffmpeg",
+                origin.as_ref(),
+            );
+        }
     };
     process::adopt(&child);
     // On timeout the future (and the child, kill_on_drop) is dropped.
     let output = match tokio::time::timeout(PREVIEW_TIMEOUT, child.wait_with_output()).await {
         Ok(Ok(output)) if output.status.success() && !output.stdout.is_empty() => output,
-        _ => return text(StatusCode::INTERNAL_SERVER_ERROR, "no frame"),
+        _ => {
+            return text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "no frame",
+                origin.as_ref(),
+            );
+        }
     };
     match Response::builder()
         .status(StatusCode::OK)
@@ -332,8 +370,12 @@ async fn frame(
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from(output.stdout))
     {
-        Ok(response) => with_cors(response),
-        Err(_) => text(StatusCode::INTERNAL_SERVER_ERROR, "no frame"),
+        Ok(response) => with_cors(response, origin.as_ref()),
+        Err(_) => text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "no frame",
+            origin.as_ref(),
+        ),
     }
 }
 
@@ -342,6 +384,7 @@ async fn frame(
 struct FileBody {
     file: tokio::io::Take<tokio::fs::File>,
     remaining: u64,
+    buf: Vec<u8>,
 }
 
 impl FileBody {
@@ -350,9 +393,13 @@ impl FileBody {
         if start > 0 {
             file.seek(std::io::SeekFrom::Start(start)).await?;
         }
+        let initial = usize::try_from(length)
+            .unwrap_or(FILE_CHUNK)
+            .clamp(1, FILE_CHUNK);
         Ok(Self {
             file: file.take(length),
             remaining: length,
+            buf: vec![0_u8; initial],
         })
     }
 }
@@ -373,9 +420,11 @@ impl http_body::Body for FileBody {
         if this.remaining == 0 {
             return Poll::Ready(None);
         }
-        let cap = (64 * 1024).min(usize::try_from(this.remaining).unwrap_or(64 * 1024));
-        let mut buf = vec![0_u8; cap.max(1)];
-        let mut read = ReadBuf::new(&mut buf);
+        let cap = this
+            .buf
+            .len()
+            .min(usize::try_from(this.remaining).unwrap_or(this.buf.len()));
+        let mut read = ReadBuf::new(&mut this.buf[..cap.max(1)]);
         match Pin::new(&mut this.file).poll_read(cx, &mut read) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(err)) => Poll::Ready(Some(Err(err))),
@@ -399,23 +448,28 @@ async fn serve(
     method: Method,
     request: Request<Body>,
 ) -> Response {
+    let origin = request.headers().get(header::ORIGIN).cloned();
     if method == Method::OPTIONS {
-        return empty(StatusCode::NO_CONTENT);
+        return empty(StatusCode::NO_CONTENT, origin.as_ref());
     }
     if method != Method::GET && method != Method::HEAD {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        return text(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+            origin.as_ref(),
+        );
     }
     let path = {
         let files = shared.files.lock().expect("media registry");
         files.get(&token).cloned()
     };
     let Some(path) = path else {
-        return text(StatusCode::NOT_FOUND, "not found");
+        return text(StatusCode::NOT_FOUND, "not found", origin.as_ref());
     };
 
     let size = match tokio::fs::metadata(&path).await {
         Ok(meta) => meta.len(),
-        Err(_) => return text(StatusCode::NOT_FOUND, "not found"),
+        Err(_) => return text(StatusCode::NOT_FOUND, "not found", origin.as_ref()),
     };
 
     let (status, start, length) = match request
@@ -425,7 +479,7 @@ async fn serve(
     {
         Some(value) => match parse_byte_range(value, size) {
             Ok(range) => (StatusCode::PARTIAL_CONTENT, range.start, range.length()),
-            Err(()) => return unsatisfiable(size),
+            Err(()) => return unsatisfiable(size, origin.as_ref()),
         },
         None => (StatusCode::OK, 0, size),
     };
@@ -435,7 +489,13 @@ async fn serve(
     } else {
         match FileBody::open(&path, start, length).await {
             Ok(file) => Body::new(file),
-            Err(_) => return text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't read that file"),
+            Err(_) => {
+                return text(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "couldn't read that file",
+                    origin.as_ref(),
+                );
+            }
         }
     };
 
@@ -449,8 +509,12 @@ async fn serve(
         response = response.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}"));
     }
     match response.body(body) {
-        Ok(response) => with_cors(response),
-        Err(_) => text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't read that file"),
+        Ok(response) => with_cors(response, origin.as_ref()),
+        Err(_) => text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "couldn't read that file",
+            origin.as_ref(),
+        ),
     }
 }
 
@@ -474,37 +538,54 @@ fn mime_for(path: &Path) -> &'static str {
     }
 }
 
-fn apply_cors(headers: &mut axum::http::HeaderMap) {
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("Content-Length, Content-Range, Accept-Ranges, Content-Type"),
-    );
+fn is_allowed_origin(origin: &str) -> bool {
+    if matches!(
+        origin,
+        "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost"
+    ) {
+        return true;
+    }
+    for prefix in ["http://127.0.0.1:", "http://localhost:"] {
+        if let Some(port) = origin.strip_prefix(prefix) {
+            return !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+        }
+    }
+    false
 }
 
-fn empty(status: StatusCode) -> Response {
+fn apply_cors(headers: &mut axum::http::HeaderMap, origin: Option<&HeaderValue>) {
+    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    if let Some(origin) = origin.filter(|v| v.to_str().is_ok_and(is_allowed_origin)) {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+        headers.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("Content-Length, Content-Range, Accept-Ranges, Content-Type"),
+        );
+    }
+}
+
+fn empty(status: StatusCode, origin: Option<&HeaderValue>) -> Response {
     with_cors(
         Response::builder()
             .status(status)
             .body(Body::empty())
             .unwrap(),
+        origin,
     )
 }
 
-fn text(status: StatusCode, body: &'static str) -> Response {
+fn text(status: StatusCode, body: &'static str, origin: Option<&HeaderValue>) -> Response {
     with_cors(
         Response::builder()
             .status(status)
             .header(header::CONTENT_TYPE, "text/plain")
             .body(Body::from(body))
             .unwrap(),
+        origin,
     )
 }
 
-fn unsatisfiable(size: u64) -> Response {
+fn unsatisfiable(size: u64, origin: Option<&HeaderValue>) -> Response {
     with_cors(
         Response::builder()
             .status(StatusCode::RANGE_NOT_SATISFIABLE)
@@ -512,11 +593,12 @@ fn unsatisfiable(size: u64) -> Response {
             .header(header::ACCEPT_RANGES, "bytes")
             .body(Body::empty())
             .unwrap(),
+        origin,
     )
 }
 
-fn with_cors(mut response: Response) -> Response {
-    apply_cors(response.headers_mut());
+fn with_cors(mut response: Response, origin: Option<&HeaderValue>) -> Response {
+    apply_cors(response.headers_mut(), origin);
     if !response
         .headers()
         .contains_key(header::ACCESS_CONTROL_ALLOW_METHODS)
@@ -556,7 +638,8 @@ mod tests {
         let again = server.register(&file).unwrap();
         assert_eq!(url, again);
 
-        let (status, headers, body) = http(&url, Some("bytes=4-9"));
+        let (status, headers, body) =
+            http_with_origin(&url, Some("bytes=4-9"), Some("http://tauri.localhost"));
         assert_eq!(status, 206, "{headers}");
         assert_eq!(body, b"456789");
         let headers_lower = headers.to_ascii_lowercase();
@@ -569,13 +652,23 @@ mod tests {
             "{headers}"
         );
         assert!(
-            headers_lower.contains("access-control-allow-origin: *"),
+            headers_lower.contains("access-control-allow-origin: http://tauri.localhost"),
             "{headers}"
         );
         assert!(headers_lower.contains("content-length: 6"), "{headers}");
         assert!(
             !headers_lower.contains("transfer-encoding: chunked"),
             "{headers}"
+        );
+
+        let (evil_status, evil_headers, _) =
+            http_with_origin(&url, Some("bytes=0-1"), Some("https://evil.example"));
+        assert_eq!(evil_status, 206);
+        assert!(
+            !evil_headers
+                .to_ascii_lowercase()
+                .contains("access-control-allow-origin"),
+            "{evil_headers}"
         );
 
         let (full_status, full_headers, full_body) = http(&url, None);
@@ -717,6 +810,14 @@ mod tests {
     }
 
     fn http(url: &str, range: Option<&str>) -> (u16, String, Vec<u8>) {
+        http_with_origin(url, range, None)
+    }
+
+    fn http_with_origin(
+        url: &str,
+        range: Option<&str>,
+        origin: Option<&str>,
+    ) -> (u16, String, Vec<u8>) {
         let rest = url.trim_start_matches("http://");
         let (addr, path) = rest.split_once('/').unwrap();
         let mut stream = std::net::TcpStream::connect(addr).unwrap();
@@ -726,8 +827,11 @@ mod tests {
         let range_line = range
             .map(|value| format!("Range: {value}\r\n"))
             .unwrap_or_default();
+        let origin_line = origin
+            .map(|value| format!("Origin: {value}\r\n"))
+            .unwrap_or_default();
         let request = format!(
-            "GET /{path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n{range_line}\r\n"
+            "GET /{path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n{range_line}{origin_line}\r\n"
         );
         stream.write_all(request.as_bytes()).unwrap();
         let mut bytes = Vec::new();

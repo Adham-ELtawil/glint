@@ -17,7 +17,7 @@ import {
   type EqSettings,
 } from "./equalizer";
 import { loadEq, saveEq } from "./eq-store";
-import { chapterAt, parseChapters, type Chapter } from "./chapters";
+import { chapterAt, normalizeEmbeddedChapters, parseChapters, type Chapter } from "./chapters";
 import { describeMediaError, describeUnsupported, droppedAudioNote } from "./errors";
 import { clampRate, formatRate, stepRate } from "./rates";
 import { createResumeStore, resumePosition, type ResumeStore } from "./resume-store";
@@ -281,6 +281,9 @@ export class PlayerController {
       return;
     }
 
+    // Re-apply rate after load: HTML5's load() resets playbackRate to defaultPlaybackRate.
+    this.backend.setRate(rate);
+
     const duration = this.backend.getSnapshot().duration;
     if (carry) {
       // Same file, another audio track: carry on where it was.
@@ -294,10 +297,7 @@ export class PlayerController {
     }
 
     const sidecarChapters = parseChapters(media.chaptersText, media.chaptersFormat);
-    const embeddedChapters: Chapter[] = (media.embeddedChapters ?? []).map((chapter) => ({
-      start: chapter.startTime,
-      title: chapter.title ?? "",
-    }));
+    const embeddedChapters = normalizeEmbeddedChapters(media.embeddedChapters);
     this.chapters = sidecarChapters.length > 0 ? sidecarChapters : embeddedChapters;
 
     const sidecars: PreparedTrack[] = media.subtitles.map((file) => ({

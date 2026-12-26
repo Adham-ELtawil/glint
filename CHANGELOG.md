@@ -4,9 +4,19 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ## [Unreleased]
 
-# Added
+### Added
 
 - **Embedded chapters in MKV files.** Glint now reads chapter information embedded in MKV files and displays the chapters in the player, so you don't need a separate `.chapters.json` file.
+- **Playback speeds up to 4×.** **Settings → Playback speed** and `<` / `>` now step from `0.25×` up to `4×` (`2.5×`, `3×`, `3.5×`, `4×`), while holding Space or the mouse keeps the temporary `2×` boost.
+
+### Fixed
+
+- **Playback speed now persists across videos.** Opening a second file while a custom speed was active no longer resets the actual playback rate back to `1×`.
+
+### Changed
+
+- **Media server performance and CORS.** Reuses read buffers when streaming files and FFmpeg output, and restricts `Access-Control-Allow-Origin` on the local media server to Glint's own app origins.
+- **Updated README.** Documented embedded MKV subtitles and chapters, audio track switching, the 10-band equalizer, seek-bar previews, hover previews, playback speeds up to `4×`, and the current FFmpeg/MSE architecture.
 
 ## [0.2.6] - 2026-12-10
 

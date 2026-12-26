@@ -71,7 +71,7 @@ describe("createResumeStore", () => {
 
     const store = createResumeStore(memoryStorage());
     store.updateFile("clip", { volume: 4, rate: 9, position: -5 });
-    expect(store.file("clip")).toMatchObject({ volume: 1, rate: 2, position: 0 });
+    expect(store.file("clip")).toMatchObject({ volume: 1, rate: 4, position: 0 });
   });
 
   it("keeps a subtitle delay per file only", () => {

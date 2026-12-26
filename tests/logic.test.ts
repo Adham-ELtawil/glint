@@ -4,7 +4,7 @@ import { reachedEnd } from "../src/player/end";
 import { STREAM_ERROR } from "../src/player/backend";
 import { describeMediaError } from "../src/player/errors";
 import { isVideoFilename, naturalCompare, sortByFilename } from "../src/player/playlist";
-import { formatRate, stepRate } from "../src/player/rates";
+import { formatRate, stepRate, clampRate } from "../src/player/rates";
 
 describe("chapters", () => {
   it("parses json and vtt sidecars", () => {
@@ -91,13 +91,18 @@ describe("describeMediaError", () => {
 });
 
 describe("playback rates", () => {
-  it("steps between the YouTube speed stops", () => {
+  it("steps between the YouTube speed stops up to 4x", () => {
     expect(stepRate(1, 1)).toBe(1.25);
     expect(stepRate(1, -1)).toBe(0.75);
     expect(stepRate(0.25, -1)).toBe(0.25);
-    expect(stepRate(2, 1)).toBe(2);
+    expect(stepRate(2, 1)).toBe(2.5);
+    expect(stepRate(3.5, 1)).toBe(4);
+    expect(stepRate(4, 1)).toBe(4);
+    expect(clampRate(3.1)).toBe(3);
+    expect(clampRate(5)).toBe(4);
     expect(formatRate(1)).toBe("Normal");
     expect(formatRate(1.5)).toBe("1.5");
     expect(formatRate(2)).toBe("2");
+    expect(formatRate(4)).toBe("4");
   });
 });

@@ -39,7 +39,7 @@ export function defaultEq(): EqSettings {
   return { enabled: false, preset: "flat", gains: EQ_BANDS.map(() => 0) };
 }
 
-/** Within ±12 dB, on a 0.5 dB grid; anything odd is 0. */
+/** Within ±15 dB, on a 0.5 dB grid; anything odd is 0. */
 export function clampGain(db: number): number {
   if (typeof db !== "number" || !Number.isFinite(db)) return 0;
   const limited = Math.min(EQ_MAX_DB, Math.max(EQ_MIN_DB, db));

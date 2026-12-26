@@ -44,12 +44,13 @@ Open a video and the same control bar, shortcuts, and animations you already kno
 
 ## Features
 
-- **Home screen.** Glint opens to **Continue watching**, with a thumbnail and progress bar for everything you were in the middle of, and a shelf for each of your video folders, starting with Windows' **Videos** folder.
-- **YouTube-style player.** Red progress bar with buffering, hover time, and chapter segments. Play/pause, volume with a hover slider, time, chapter title, captions, settings, theater, and fullscreen. The controls fade while you watch.
+- **Home screen.** Glint opens to **Continue watching**, with a thumbnail and progress bar for everything you were in the middle of, and a shelf for each of your video folders, starting with Windows' **Videos** folder. Hover a card to preview MP4 and WebM videos right on Home.
+- **YouTube-style player.** Red progress bar with buffering, hover time, seek-bar thumbnail previews, and chapter segments. Play/pause, volume with a hover slider, time, chapter title, captions, settings, theater, and fullscreen. The controls fade while you watch.
 - **YouTube keyboard shortcuts.** K, J, L, the arrow keys, 0–9, `<` and `>`, and the rest. See [Keyboard shortcuts](#keyboard-shortcuts).
-- **Remembers where you stopped.** Position, volume, mute, and speed are saved for each file.
-- **Subtitles.** A matching `.srt` or `.vtt` next to the video loads on its own. You can also load one from **File → Open subtitle…**.
-- **Chapters.** Add a `.chapters.json` or `.chapters.vtt` file next to the video and the progress bar splits into chapters.
+- **Remembers where you stopped.** Position, volume, mute, speed (from 0.25× to 4×), equalizer, and audio track are saved for each file.
+- **Subtitles.** A matching `.srt` or `.vtt` next to the video loads on its own, and text subtitles embedded inside MKV files (`SRT`, `ASS/SSA`, `WebVTT`) appear under **Settings → Subtitles**. You can also load one from **File → Open subtitle…**.
+- **Chapters.** Reads chapters embedded in MKV files automatically, or add a `.chapters.json` / `.chapters.vtt` file next to the video and the progress bar splits into chapters.
+- **Audio tracks & 10-band equalizer.** Switch between audio tracks in **Settings → Audio track** (with an option to remember your preferred language), and tune the sound with **Settings → Equalizer** (presets or custom 10-band ±15 dB).
 - **Folder playlist.** The other videos in the same folder become a playlist. **Next** (Shift+N) plays the next one.
 - **One window.** Opening another file from Explorer sends it to the Glint window that is already open.
 - **Tags.** Tag your videos (Trip, Family, Snowboarding…) from the right-click menu, with suggestions from the file name, then filter Home by a tag or find videos by tag in search.
@@ -102,9 +103,9 @@ Install Glint from the [Microsoft Store](https://apps.microsoft.com/detail/9NM59
 
 **Resume.** Glint reopens a file where you left it. It starts from the beginning if you stopped in the first 5 seconds or the last 10. A file you have never opened uses your last volume and speed. Glint remembers the 200 most recent files.
 
-**Subtitles.** For `movie.mp4`, Glint picks up `movie.srt`, `movie.vtt`, and language variants like `movie.en.srt`. Press C or click **CC** to turn them on or off. Switch tracks in **Settings → Subtitles**.
+**Subtitles.** For `movie.mp4`, Glint picks up `movie.srt`, `movie.vtt`, and language variants like `movie.en.srt`. For MKV files, embedded text subtitles (`SRT`, `ASS/SSA`, `WebVTT`) also appear under **Settings → Subtitles**. Press C or click **CC** to turn them on or off, and G / H to adjust subtitle delay.
 
-**Chapters.** Put one of these next to the video:
+**Chapters.** Embedded chapters inside MKV files load automatically, or you can put one of these next to the video:
 
 - `movie.chapters.json`:
 
@@ -117,7 +118,7 @@ Install Glint from the [Microsoft Store](https://apps.microsoft.com/detail/9NM59
 
 - `movie.chapters.vtt`: a WebVTT file where each cue's text is the chapter title.
 
-**Speed.** **Settings → Playback speed**, or `<` and `>`, from 0.25× to 2×.
+**Speed.** **Settings → Playback speed**, or `<` and `>`, from 0.25× to 4× (holding Space or the left mouse button temporarily boosts to 2×).
 
 **Theater mode** (T) maximizes the window and lets the video use all of it. The menu bar floats over the top of the video and fades with the controls; move the mouse to bring it back. **Fullscreen** is F, or double-click the video.
 
@@ -161,8 +162,9 @@ MP4 and WebM play directly in the Windows WebView2 runtime. Everything else goes
 | **AC-3 / E-AC-3 (Dolby), DTS, TrueHD, PCM** | ✅ Audio converted to AAC, 5.1 kept as 5.1                                       |
 | **AVI, WMV, FLV, MPEG, VOB, TS, M2TS**      | ✅ Video converted to H.264 with Windows' own encoder (Xvid/DivX, VC-1, MPEG-2)  |
 | **HEVC (H.265)**                            | ✅ Directly with Microsoft's HEVC Video Extensions, otherwise converted to H.264 |
-| **Subtitles inside MKV**                    | ❌ Not yet. Sidecar `.srt` and `.vtt` files work                                 |
-| **Audio track switching**                   | ❌ Not yet. Glint plays the file's default audio track                           |
+| **Subtitles inside MKV**                    | ✅ Text tracks (`SRT`, `ASS/SSA`, `WebVTT`); sidecar `.srt` and `.vtt` also work |
+| **Chapters inside MKV**                     | ✅ Embedded MKV chapters and sidecar `.chapters.json` / `.chapters.vtt` files    |
+| **Audio track switching**                   | ✅ Switch tracks in **Settings → Audio track** and set a preferred language      |
 
 Converting video uses more CPU than playing directly; repackaging and audio conversion are light. If a file still can't be played, Glint says so instead of showing a black screen.
 
@@ -196,9 +198,8 @@ The folder was moved or renamed, or it is on a drive that isn't connected. Its s
 
 ## Roadmap
 
-- **More from FFmpeg:** choosing the audio track, and subtitles stored inside MKV files.
+- **More subtitle support:** picture-based subtitles from Blu-ray/DVD (`PGS`, `VobSub`) and embedded text subtitles inside MP4 files.
 - **Better playlists:** a visible queue, previous, and shuffle.
-- **Thumbnail previews** on the progress bar when you hover.
 - **A signed installer**, so SmartScreen stops warning. We are applying to the [SignPath Foundation](https://signpath.org) for this.
 
 Not planned for now: audio-only files, picture-in-picture, a playlist editor, and remembering the window size.
@@ -299,9 +300,12 @@ src/
   model/                Shared media types
   player/               Playback logic, no DOM
     backend.ts            PlaybackBackend interface (the engine seam)
-    html5-backend.ts      Current engine: a <video> element in WebView2
+    html5-backend.ts      Current engine: a <video> element in WebView2 + MseFeeder
+    mse-feeder.ts         Feeds fragmented MP4 from FFmpeg into Media Source Extensions
     create-backend.ts     The one place an engine is chosen
     controller.ts         PlayerController: play, seek, volume, captions, chapters
+    equalizer.ts          10-band Web Audio equalizer and presets
+    seek-preview.ts       Seek-bar thumbnail preview capture and cache
     shortcuts.ts          YouTube key map
     resume-store.ts       Saved position, volume, and speed
     subtitles.ts          SRT → WebVTT
@@ -326,8 +330,10 @@ src-tauri/
   src/lib.rs            App setup and the single-instance plugin
   src/commands.rs       Commands called from TypeScript
   src/library.rs        Folder playlist and subtitle/chapter lookup
+  src/playback.rs       Probe analysis, playback plan selection, and track metadata
+  src/ffmpeg/           ffprobe/ffmpeg planning, argument building, and subtitle extraction
   src/home/             Home folders (library.json), folder scan, thumbnail cache
-  src/media_server.rs   Local video server on 127.0.0.1
+  src/media_server.rs   Local video, FFmpeg stream, and preview server on 127.0.0.1
   src/range.rs          HTTP Range parsing
   src/paths.rs          Command-line file arguments
   tauri.conf.json       App, window, CSP, and installer settings
@@ -345,21 +351,21 @@ File menu, drag-and-drop, Explorer / CLI
               │
               ▼
       Platform bridge ──► Rust: dialogs, folder scan, sidecar files,
-              │                 local media server (Range requests)
+              │                 ffprobe/ffmpeg plans, local media/stream server
               ▼
-      PlayerController ──► resume store, shortcuts, chapters, subtitles
+      PlayerController ──► resume store, shortcuts, chapters, subtitles, tracks
               │
               ▼
-      PlaybackBackend
-        ├─ Html5Backend   today: <video> in WebView2
-        └─ LibmpvBackend  planned, same interface
+      PlaybackBackend (Html5Backend)
+        ├─ Direct       MP4 / WebM via HTTP Range requests
+        └─ MseFeeder    MKV / AVI / MOV / AC-3 via FFmpeg fMP4 + MSE
               │
               ▼
-      PlayerView           the controls; no playback logic
+      PlayerView           the controls, equalizer, and seek previews
 ```
 
-- **One engine seam.** The controller only talks to the `PlaybackBackend` interface in `src/player/backend.ts`, never to a `<video>` element. `MediaSource` carries both a `url` (for HTML5) and a `path` (for libmpv). Adding libmpv means writing one new backend and returning it from `createBackend()`. The controller, shortcuts, and UI stay the same.
-- **Why videos are served from 127.0.0.1.** A small Rust server (`media_server.rs`) listens on a random local port and answers HTTP `Range` requests, so seeking in large files is fast. Bytes are not transcoded. Each opened file gets an unguessable token, only opened files are served, and the server stops with the app. Tauri's `asset://` protocol was not reliable for seeking large videos.
+- **One engine seam.** The controller only talks to the `PlaybackBackend` interface in `src/player/backend.ts`, never to a `<video>` element. `Html5Backend` plays WebView2-supported files directly via HTTP Range requests and streams everything else through `MseFeeder` using fragmented MP4 piped from Glint's bundled FFmpeg (`src-tauri/src/ffmpeg/`).
+- **Why videos are served from 127.0.0.1.** A small Rust server (`media_server.rs`) listens on a random local port and answers HTTP `Range` requests for direct playback (`/media/<token>`), on-the-fly FFmpeg fragmented MP4 streams (`/stream/<token>`), and seek-bar preview frames (`/frame/<token>`). Each opened file gets an unguessable token, CORS is restricted to Glint's own local origins, and the server stops with the app. Tauri's `asset://` protocol was not reliable for seeking large videos.
 - **Single instance.** `tauri-plugin-single-instance` forwards files from a second launch to the open window.
 - **Saved state.** `localStorage` key `glint.player.v1`, keyed by the file's full path. Data from the old `lumen.player.v1` key is migrated on startup. Watch history is `glint.history.v1`, and tags are `glint.tags.v1` (kept separate so clearing history leaves them alone).
 - **Home screen.** Rust keeps the folder list in `library.json` in the app config folder and scans nested subfolders breadth-first on a background thread (up to 32 levels deep, up to 2,000 of the newest videos found per folder, about 6 seconds per large tree, skipping hidden and system entries, symlinks, and junctions). Thumbnails are grabbed in the webview by drawing a hidden `<video>` to a canvas, then saved by Rust as JPEGs in the app cache folder, keyed by the file's path, size, and modified time, so an edited file gets a new thumbnail.
