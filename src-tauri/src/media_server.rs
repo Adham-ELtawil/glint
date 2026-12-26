@@ -233,7 +233,11 @@ async fn stream(
         return empty(StatusCode::NO_CONTENT, origin.as_ref());
     }
     if method != Method::GET {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed", origin.as_ref());
+        return text(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+            origin.as_ref(),
+        );
     }
     let entry = {
         let streams = shared.streams.lock().expect("stream registry");
@@ -256,12 +260,20 @@ async fn stream(
         Ok(child) => child,
         Err(err) => {
             eprintln!("couldn't start ffmpeg: {err}");
-            return text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't start ffmpeg", origin.as_ref());
+            return text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "couldn't start ffmpeg",
+                origin.as_ref(),
+            );
         }
     };
     process::adopt(&child);
     let Some(stdout) = child.stdout.take() else {
-        return text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't start ffmpeg", origin.as_ref());
+        return text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "couldn't start ffmpeg",
+            origin.as_ref(),
+        );
     };
     if let Some(mut stderr) = child.stderr.take() {
         tokio::spawn(async move {
@@ -286,7 +298,11 @@ async fn stream(
         .body(Body::new(body))
     {
         Ok(response) => with_cors(response, origin.as_ref()),
-        Err(_) => text(StatusCode::INTERNAL_SERVER_ERROR, "couldn't start ffmpeg", origin.as_ref()),
+        Err(_) => text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "couldn't start ffmpeg",
+            origin.as_ref(),
+        ),
     }
 }
 
@@ -303,7 +319,11 @@ async fn frame(
         return empty(StatusCode::NO_CONTENT, origin.as_ref());
     }
     if method != Method::GET {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed", origin.as_ref());
+        return text(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+            origin.as_ref(),
+        );
     }
     let path = {
         let streams = shared.streams.lock().expect("stream registry");
@@ -336,7 +356,13 @@ async fn frame(
     // On timeout the future (and the child, kill_on_drop) is dropped.
     let output = match tokio::time::timeout(PREVIEW_TIMEOUT, child.wait_with_output()).await {
         Ok(Ok(output)) if output.status.success() && !output.stdout.is_empty() => output,
-        _ => return text(StatusCode::INTERNAL_SERVER_ERROR, "no frame", origin.as_ref()),
+        _ => {
+            return text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "no frame",
+                origin.as_ref(),
+            );
+        }
     };
     match Response::builder()
         .status(StatusCode::OK)
@@ -345,7 +371,11 @@ async fn frame(
         .body(Body::from(output.stdout))
     {
         Ok(response) => with_cors(response, origin.as_ref()),
-        Err(_) => text(StatusCode::INTERNAL_SERVER_ERROR, "no frame", origin.as_ref()),
+        Err(_) => text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "no frame",
+            origin.as_ref(),
+        ),
     }
 }
 
@@ -363,7 +393,9 @@ impl FileBody {
         if start > 0 {
             file.seek(std::io::SeekFrom::Start(start)).await?;
         }
-        let initial = usize::try_from(length).unwrap_or(FILE_CHUNK).clamp(1, FILE_CHUNK);
+        let initial = usize::try_from(length)
+            .unwrap_or(FILE_CHUNK)
+            .clamp(1, FILE_CHUNK);
         Ok(Self {
             file: file.take(length),
             remaining: length,
@@ -388,7 +420,10 @@ impl http_body::Body for FileBody {
         if this.remaining == 0 {
             return Poll::Ready(None);
         }
-        let cap = this.buf.len().min(usize::try_from(this.remaining).unwrap_or(this.buf.len()));
+        let cap = this
+            .buf
+            .len()
+            .min(usize::try_from(this.remaining).unwrap_or(this.buf.len()));
         let mut read = ReadBuf::new(&mut this.buf[..cap.max(1)]);
         match Pin::new(&mut this.file).poll_read(cx, &mut read) {
             Poll::Pending => Poll::Pending,
@@ -418,7 +453,11 @@ async fn serve(
         return empty(StatusCode::NO_CONTENT, origin.as_ref());
     }
     if method != Method::GET && method != Method::HEAD {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed", origin.as_ref());
+        return text(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+            origin.as_ref(),
+        );
     }
     let path = {
         let files = shared.files.lock().expect("media registry");
@@ -599,11 +638,8 @@ mod tests {
         let again = server.register(&file).unwrap();
         assert_eq!(url, again);
 
-        let (status, headers, body) = http_with_origin(
-            &url,
-            Some("bytes=4-9"),
-            Some("http://tauri.localhost"),
-        );
+        let (status, headers, body) =
+            http_with_origin(&url, Some("bytes=4-9"), Some("http://tauri.localhost"));
         assert_eq!(status, 206, "{headers}");
         assert_eq!(body, b"456789");
         let headers_lower = headers.to_ascii_lowercase();
@@ -625,11 +661,8 @@ mod tests {
             "{headers}"
         );
 
-        let (evil_status, evil_headers, _) = http_with_origin(
-            &url,
-            Some("bytes=0-1"),
-            Some("https://evil.example"),
-        );
+        let (evil_status, evil_headers, _) =
+            http_with_origin(&url, Some("bytes=0-1"), Some("https://evil.example"));
         assert_eq!(evil_status, 206);
         assert!(
             !evil_headers
