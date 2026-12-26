@@ -511,18 +511,12 @@ export class PlayerController {
 
   seekRatio(ratio: number): void {
     if (!this.canControl()) return;
-    // Re-apply rate after load: HTML5's load() resets playbackRate to defaultPlaybackRate.
-    this.backend.setRate(rate);
-
     const duration = this.backend.getSnapshot().duration;
     this.seekTo(duration * clamp01(ratio));
   }
 
   seekTo(time: number, clearResume = true): void {
     if (!this.canControl()) return;
-    // Re-apply rate after load: HTML5's load() resets playbackRate to defaultPlaybackRate.
-    this.backend.setRate(rate);
-
     const duration = this.backend.getSnapshot().duration;
     this.backend.seek(clampTime(time, duration));
     if (clearResume) this.resumeLabel = null;
