@@ -12,6 +12,7 @@ import type {
 } from "../home/library";
 import type {
   AudioTrackInfo,
+  EmbeddedChapterInfo,
   EmbeddedSubtitleInfo,
   OpenedMedia,
   PlaylistItem,
@@ -46,6 +47,7 @@ interface PlaybackDto {
   audioTracks?: AudioTrackInfo[];
   audioTrack?: number | null;
   subtitleTracks?: EmbeddedSubtitleInfo[];
+  chapterTracks?: EmbeddedChapterInfo[];
 }
 
 interface PlaylistDto {
@@ -230,6 +232,7 @@ function fromDto(dto: OpenedDto): OpenedMedia {
     },
     audioTracks: dto.playback?.audioTracks ?? [],
     embeddedSubtitles: dto.playback?.subtitleTracks ?? [],
+    embeddedChapters: dto.playback?.chapterTracks ?? [],
     playlist,
     subtitles: dto.subtitles.map((file) => ({
       id: file.id,

@@ -293,7 +293,13 @@ export class PlayerController {
       }
     }
 
-    this.chapters = parseChapters(media.chaptersText, media.chaptersFormat);
+    const sidecarChapters = parseChapters(media.chaptersText, media.chaptersFormat);
+    const embeddedChapters: Chapter[] = (media.embeddedChapters ?? []).map((chapter) => ({
+      start: chapter.startTime,
+      title: chapter.title ?? "",
+    }));
+    this.chapters = sidecarChapters.length > 0 ? sidecarChapters : embeddedChapters;
+
     const sidecars: PreparedTrack[] = media.subtitles.map((file) => ({
       id: file.id,
       label: file.label,

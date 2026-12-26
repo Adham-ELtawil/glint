@@ -59,6 +59,12 @@ export interface EmbeddedSubtitleInfo {
   supported: boolean;
 }
 
+/** A chapter stream inside the file. */
+export interface EmbeddedChapterInfo {
+  startTime: number;
+  title: string | null;
+}
+
 /** A codec Glint's bundled ffmpeg can't decode (ffmpeg's codec name, e.g. `adpcm_yamaha`). */
 export interface UnsupportedFormat {
   kind: "audio" | "video";
@@ -89,6 +95,8 @@ export interface OpenedMedia {
   audioTracks?: AudioTrackInfo[];
   /** Subtitle streams inside the file (desktop app only). */
   embeddedSubtitles?: EmbeddedSubtitleInfo[];
+  /** Chapter streams inside the file (desktop app only). */
+  embeddedChapters?: EmbeddedChapterInfo[];
 }
 
 export function extensionOf(filename: string): string {

@@ -56,6 +56,8 @@ pub struct PlaybackDto {
     pub audio_track: Option<usize>,
     /// Every subtitle stream inside the file, in `-map 0:s:<index>` order.
     pub subtitle_tracks: Vec<SubtitleTrackDto>,
+    /// Every chapter stream inside the file.
+    pub chapter_tracks: Vec<ChapterDto>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -84,6 +86,13 @@ pub struct SubtitleTrackDto {
     pub forced: bool,
     /// Glint can turn it into WebVTT (text, and the bundled ffmpeg decodes it).
     pub supported: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterDto {
+    pub start_time: f64,
+    pub title: Option<String>,
 }
 
 /// How to play the file with another audio track, from `select_audio_track`.
@@ -134,6 +143,7 @@ impl PlaybackDto {
             audio_tracks: Vec::new(),
             audio_track: None,
             subtitle_tracks: Vec::new(),
+            chapter_tracks: Vec::new(),
         }
     }
 }
@@ -177,6 +187,17 @@ fn subtitle_tracks(tools: &Tools, probe: &Probe) -> Vec<SubtitleTrackDto> {
         .collect()
 }
 
+fn chapter_tracks(probe: &Probe) -> Vec<ChapterDto> {
+    probe
+        .chapters
+        .iter()
+        .map(|chapter| ChapterDto {
+            start_time: chapter.start_time,
+            title: chapter.title.clone(),
+        })
+        .collect()
+}
+
 /// Adds the file's tracks, and which audio track `mode` plays, to a decision.
 fn with_tracks(
     mut dto: PlaybackDto,
@@ -186,6 +207,7 @@ fn with_tracks(
 ) -> PlaybackDto {
     dto.audio_tracks = audio_tracks(probe);
     dto.subtitle_tracks = subtitle_tracks(tools, probe);
+    dto.chapter_tracks = chapter_tracks(probe);
     dto.audio_track = if probe.audio.is_empty() {
         None
     } else if dto.mode == Mode::Native.as_str() {
@@ -431,6 +453,7 @@ mod tests {
                 })
                 .collect(),
             subtitles: vec![],
+            chapters: vec![],
         }
     }
 
