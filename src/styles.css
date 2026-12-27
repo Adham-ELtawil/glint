@@ -2769,3 +2769,671 @@ video::cue {
   font-size: 10px;
   letter-spacing: -2px;
 }
+
+/* Edit mode (preview): header, filmstrip timeline and transport.
+   No transitions here; the filmstrip shimmer is a small control
+   animation like the others, so it keeps running under reduced motion. */
+.player.is-editing .controls,
+.player.is-editing .tooltip {
+  display: none;
+}
+
+/* In Edit the picture sits between the header and the panel, whose heights
+   the view measures into these custom properties. Outside Edit neither rule
+   applies, so the video returns to the full player. */
+.player.is-editing .video-slot {
+  top: var(--edit-header-height, 56px);
+  right: 0;
+  bottom: var(--edit-panel-height, 0px);
+  left: 0;
+  width: 100%;
+  height: auto;
+}
+
+.player.is-editing .video {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Captions render inside the (now shrunken) video element, so the offset
+   that lifts them above the normal control bar must not apply in Edit. */
+.player.is-editing video::-webkit-media-text-track-container {
+  transform: none;
+}
+
+.edit-preview-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.player.is-editing .edit-stage-time {
+  bottom: calc(var(--edit-panel-height, 0px) + 12px);
+}
+
+.edit-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 12px;
+  background: var(--bg);
+  border-bottom: 1px solid #272727;
+  z-index: 6;
+}
+
+.edit-back {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-back:hover {
+  background: var(--hover);
+}
+
+.edit-back svg {
+  width: 22px;
+  height: 22px;
+}
+
+.edit-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(90deg, #ff4d6d, #ff8a3d);
+  color: #fff;
+  font-weight: 500;
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 14px;
+}
+
+.edit-badge svg {
+  width: 14px;
+  height: 14px;
+}
+
+.edit-beta {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e5e5;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.edit-filename {
+  color: #aaa;
+  font-size: 14px;
+  margin-left: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edit-spacer {
+  flex: 1;
+}
+
+.edit-pill {
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+  color: #fff;
+}
+
+.edit-pill svg {
+  width: 18px;
+  height: 18px;
+}
+
+.edit-ghost {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.edit-ghost:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.edit-export {
+  background: #fff;
+  color: #0f0f0f;
+  position: relative;
+}
+
+.edit-export:hover {
+  background: #e8e8e8;
+}
+
+.edit-redo {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-redo:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.edit-redo svg {
+  width: 18px;
+  height: 18px;
+}
+
+.edit-pill.is-disabled,
+.edit-redo.is-disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.edit-export.is-disabled:hover {
+  background: #fff;
+}
+
+.edit-pill.is-disabled:hover,
+.edit-redo.is-disabled:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.edit-stage-time {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 4;
+}
+
+.edit-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #0f0f0f;
+  padding: 14px 24px 18px;
+  border-top: 1px solid #272727;
+  z-index: 5;
+}
+
+.edit-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.edit-tool {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.edit-tool svg {
+  width: 18px;
+  height: 18px;
+}
+
+.edit-tool .k {
+  color: #aaa;
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 2px;
+}
+
+.edit-tool:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.edit-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.edit-sep {
+  width: 1px;
+  height: 24px;
+  background: #333;
+  margin: 0 6px;
+  flex: none;
+}
+
+.edit-guide {
+  min-width: 0;
+  color: #aaa;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.edit-selinfo {
+  margin-left: auto;
+  color: #aaa;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.edit-selinfo b {
+  color: #fff;
+  font-weight: 500;
+}
+
+.edit-timeline {
+  position: relative;
+  height: 100px;
+  margin: 0 10px;
+}
+
+.edit-strip {
+  position: absolute;
+  inset: 32px 0 8px;
+  display: flex;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #222;
+}
+
+.edit-frames {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.edit-frames img {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.edit-strip-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #bbb;
+  font-size: 13px;
+  pointer-events: none;
+  background: linear-gradient(
+      100deg,
+      transparent 30%,
+      rgba(255, 255, 255, 0.07) 50%,
+      transparent 70%
+    )
+    #222;
+  background-size: 220% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+.edit-dim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+.edit-dim-left {
+  left: 0;
+  border-radius: 6px 0 0 6px;
+}
+
+.edit-dim-right {
+  right: 0;
+  border-radius: 0 6px 6px 0;
+}
+
+.edit-sel {
+  position: absolute;
+  top: 28px;
+  bottom: 4px;
+  border-top: 3px solid #fff;
+  border-bottom: 3px solid #fff;
+  pointer-events: none;
+}
+
+.edit-handle {
+  position: absolute;
+  top: 28px;
+  bottom: 4px;
+  width: 14px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+  z-index: 2;
+}
+
+.edit-handle-left {
+  border-radius: 6px 0 0 6px;
+}
+
+.edit-handle-right {
+  border-radius: 0 6px 6px 0;
+}
+
+.edit-handle i {
+  display: block;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: #0f0f0f;
+  pointer-events: none;
+}
+
+.edit-tip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  background: #fff;
+  color: #0f0f0f;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.edit-playhead {
+  position: absolute;
+  top: 28px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--progress);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.edit-playhead::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--progress);
+}
+
+.edit-markers,
+.edit-cuts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.edit-cuts {
+  z-index: 1;
+}
+
+.edit-markers {
+  z-index: 2;
+}
+
+.edit-tick {
+  position: absolute;
+  top: 32px;
+  bottom: 8px;
+  width: 2px;
+  background: #fff;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.edit-cut {
+  position: absolute;
+  top: 32px;
+  bottom: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.edit-cut-deleted {
+  background: linear-gradient(rgba(255, 60, 60, 0.22), rgba(255, 60, 60, 0.22)), rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-cut-deleted::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: rgba(255, 80, 80, 0.95);
+  pointer-events: none;
+}
+
+.edit-cut-label {
+  position: relative;
+  z-index: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(179, 38, 30, 0.9);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.edit-ruler {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 10px 0;
+  color: #777;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.edit-tbtn {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-tbtn:hover {
+  background: var(--hover);
+}
+
+.edit-tbtn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.edit-time {
+  color: #ddd;
+  font-size: 13px;
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-removed-label {
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 60, 60, 0.18);
+  color: #ff9d97;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.edit-hint {
+  position: absolute;
+  right: 24px;
+  bottom: 20px;
+  color: #777;
+  font-size: 12px;
+}
+
+.edit-progress {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(28, 28, 28, 0.98);
+  border: 1px solid #333;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13px;
+  z-index: 8;
+}
+
+.edit-progress-bar {
+  width: 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: #333;
+  overflow: hidden;
+}
+
+.edit-progress-fill {
+  height: 100%;
+  width: 0;
+  background: #fff;
+  border-radius: 3px;
+}
+
+.edit-cancel {
+  background: rgba(255, 255, 255, 0.1);
+  border: 0;
+  border-radius: 14px;
+  color: #fff;
+  padding: 6px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.edit-cancel:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.edit-notice {
+  position: absolute;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(28, 28, 28, 0.98);
+  border: 1px solid #444;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13px;
+  white-space: nowrap;
+  z-index: 9;
+}
+
+.edit-notice-play,
+.edit-notice-close {
+  background: rgba(255, 255, 255, 0.1);
+  border: 0;
+  border-radius: 14px;
+  color: #fff;
+  padding: 6px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.edit-notice-play:hover,
+.edit-notice-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.edit-handle.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (max-width: 760px) {
+  .edit-panel {
+    padding: 10px 12px 14px;
+  }
+  .edit-selinfo,
+  .edit-guide,
+  .edit-hint {
+    display: none;
+  }
+}

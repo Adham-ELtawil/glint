@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod editor;
 pub mod ffmpeg;
 pub mod home;
 pub mod library;
@@ -41,6 +42,7 @@ pub fn run() {
     let tools = ffmpeg::Tools::locate();
     let media =
         media_server::MediaServer::start_with(tools.ffmpeg.clone()).expect("start media server");
+    let editor = editor::EditorState::default();
     let state = AppState {
         media,
         tools,
@@ -74,8 +76,13 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
+        .manage(editor)
         .invoke_handler(tauri::generate_handler![
             commands::open_video,
+            editor::editor_filmstrip,
+            editor::editor_preview_frames,
+            editor::editor_export,
+            editor::editor_cancel_export,
             commands::read_subtitle,
             commands::take_launch_files,
             commands::library_folders,

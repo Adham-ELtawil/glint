@@ -515,13 +515,27 @@ export class PlayerController {
     this.seekTo(duration * clamp01(ratio));
   }
 
-  seekTo(time: number, clearResume = true): void {
+  seekTo(time: number, clearResume = true, options: { preview?: boolean } = {}): void {
     if (!this.canControl()) return;
     const duration = this.backend.getSnapshot().duration;
     this.backend.seek(clampTime(time, duration));
     if (clearResume) this.resumeLabel = null;
+    // A preview seek only shows a frame while dragging: it never saves the
+    // resume position. The caller ends the drag with a normal seek, which
+    // saves exactly once.
+    if (options.preview) return;
     this.persistPosition(true);
     this.publish();
+  }
+
+  /** Preview-only seek for drags: moves the picture without saving resume. */
+  previewSeek(time: number): void {
+    this.seekTo(time, false, { preview: true });
+  }
+
+  /** True while the backend is still landing the previous seek. */
+  isSeeking(): boolean {
+    return this.backend.getSnapshot().seeking;
   }
 
   setVolume(volume: number): void {
@@ -940,6 +954,18 @@ export class PlayerController {
   suspend(): void {
     if (this.backend.getSnapshot().status === "playing") this.backend.pause();
     this.persist();
+    this.publish();
+  }
+
+  /**
+   * Pause without a flash or a resume save, for an editor scrub that will
+   * resume (or not) when the drag ends. Unlike `suspend()`, this only
+   * pauses: it never writes the position the drag is about to leave.
+   */
+  pausePlayback(): void {
+    if (!this.canControl()) return;
+    if (this.backend.getSnapshot().status !== "playing") return;
+    this.backend.pause();
     this.publish();
   }
 

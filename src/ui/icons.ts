@@ -31,7 +31,18 @@ export type IconName =
   | "more"
   | "film"
   | "expand"
-  | "search";
+  | "search"
+  | "scissors"
+  | "download"
+  | "undo"
+  | "redo"
+  | "trim"
+  | "trash"
+  | "crop"
+  | "rotate"
+  | "audio"
+  | "speed"
+  | "prev";
 
 interface Glyph {
   /** viewBox; defaults to the 24px grid. Material Symbols use a 960 grid. */
@@ -51,7 +62,7 @@ const GLYPHS: Record<IconName, Glyph> = {
     body: `<rect x="5.6" y="4" width="4.6" height="16" rx="1.2"/><rect x="14.4" y="4" width="4.6" height="16" rx="1.2"/>`,
   },
   next: {
-    body: `<path ${SOFT} d="M5.2 5.6 14.6 12l-9.4 6.4z"/><rect x="16.8" y="4.6" width="2.6" height="14.8" rx="1.3"/>`,
+    body: `<path fill="currentColor" d="M16 5h2v14h-2zM4 5l11 7-11 7z"/>`,
   },
   volume: {
     body: `${SPEAKER}<path ${LINE} d="M15.6 7.6a5.6 5.6 0 0 1 0 8.8M18.2 5a8 8 0 0 1 0 14"/>`,
@@ -120,6 +131,39 @@ const GLYPHS: Record<IconName, Glyph> = {
   expand: { body: `<path ${LINE} d="m6.4 9.4 5.6 5.6 5.6-5.6"/>` },
   search: {
     body: `<circle ${LINE} cx="10.4" cy="10.4" r="6.4"/><path ${LINE} d="m15.2 15.2 5.4 5.4"/>`,
+  },
+  scissors: {
+    body: `<circle ${LINE} cx="6" cy="6" r="3"/><circle ${LINE} cx="6" cy="18" r="3"/><path ${LINE} d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>`,
+  },
+  download: {
+    body: `<path ${LINE} d="M12 3v12M7 10l5 5 5-5M5 21h14"/>`,
+  },
+  undo: {
+    body: `<path ${LINE} d="M3 7v6h6M21 17a9 9 0 0 0-15-6.7L3 13"/>`,
+  },
+  redo: {
+    body: `<path ${LINE} d="M21 7v6h-6M3 17a9 9 0 0 1 15-6.7L21 13"/>`,
+  },
+  trim: {
+    body: `<path ${LINE} d="M7 3v14a2 2 0 0 0 2 2h12M3 7h14a2 2 0 0 1 2 2v12"/>`,
+  },
+  trash: {
+    body: `<path ${LINE} d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>`,
+  },
+  crop: {
+    body: `<rect ${LINE} x="3" y="6" width="18" height="12" rx="2"/><path ${LINE} d="M7 6v4M11 6v2M15 6v4M19 6v2"/>`,
+  },
+  rotate: {
+    body: `<path ${LINE} d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6"/>`,
+  },
+  audio: {
+    body: `${SPEAKER}<path ${LINE} d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/>`,
+  },
+  speed: {
+    body: `<path ${SOFT} d="M13 2 4 14h7l-1 8 9-12h-7z"/>`,
+  },
+  prev: {
+    body: `<path ${SOFT} d="M18.8 5.6 9.4 12l9.4 6.4z"/><rect x="4.6" y="4.6" width="2.6" height="14.8" rx="1.3"/>`,
   },
 };
 

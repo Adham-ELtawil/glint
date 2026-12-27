@@ -25,6 +25,8 @@ export interface PlaybackSnapshot {
   errorDetail: string | null;
   width: number;
   height: number;
+  /** True while a seek is still landing (`video.seeking` in the HTML5 engine). */
+  seeking: boolean;
 }
 
 export interface SubtitleCueTrack {
@@ -87,5 +89,6 @@ export function emptySnapshot(): PlaybackSnapshot {
     errorDetail: null,
     width: 0,
     height: 0,
+    seeking: false,
   };
 }

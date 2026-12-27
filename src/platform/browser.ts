@@ -163,6 +163,21 @@ async function subtitleFiles(files: File[]): Promise<SubtitleFile[]> {
   return result;
 }
 
+/** Edit mode hides outside the desktop app, where there is no FFmpeg. */
+export async function editorFilmstrip(): Promise<string[]> {
+  return [];
+}
+
+export async function editorPreviewFrames(): Promise<{ frames: string[]; interval: number }> {
+  return { frames: [], interval: 0.5 };
+}
+
+export async function editorExport(): Promise<string> {
+  throw new Error("Export needs the desktop app.");
+}
+
+export async function editorCancelExport(): Promise<void> {}
+
 export function videoAccept(): string {
   return "video/mp4,video/webm,video/*,.mp4,.m4v,.webm,.mkv,.mov,.avi,.ogv,.mpeg,.mpg";
 }
