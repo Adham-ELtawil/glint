@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(
+  /\r\n/g,
+  "\n",
+);
 
 describe("styles", () => {
   it("lets the hidden attribute win over component display rules", () => {
