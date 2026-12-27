@@ -111,12 +111,10 @@ mod tests {
 
     #[test]
     fn taken_names_get_a_number() {
-        let taken = ["/v/a - clip.mp4", "/v/a - clip (2).mp4"];
-        let free = first_free_name(Path::new("/v"), "a.mp4", |p| {
-            taken.contains(&p.to_str().unwrap())
-        })
-        .unwrap();
-        assert_eq!(free, PathBuf::from("/v/a - clip (3).mp4"));
+        let dir = Path::new("/v");
+        let taken = [dir.join("a - clip.mp4"), dir.join("a - clip (2).mp4")];
+        let free = first_free_name(dir, "a.mp4", |p| taken.iter().any(|name| name == p)).unwrap();
+        assert_eq!(free, dir.join("a - clip (3).mp4"));
     }
 
     #[test]
