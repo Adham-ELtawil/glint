@@ -4,6 +4,8 @@ All notable changes to Glint are listed here. The format is based on [Keep a Cha
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
 
 - **Edit mode (Beta).** Press **E** or the Edit button while watching to trim a video, split it and delete parts on a filmstrip timeline, then **Export clip** to save a new file next to the original with an exact cut. The original is never changed. Edit is in Beta, so you may run into problems. Crop, rotate, audio and speed tools are coming later.
