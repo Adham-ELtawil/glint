@@ -103,6 +103,38 @@ export async function readSubtitle(path: string): Promise<SubtitleFile> {
   return { id: dto.id, label: dto.filename, format, content: dto.content };
 }
 
+/** Edit mode: filmstrip frames and clip export, through the bundled FFmpeg. */
+export function editorFilmstrip(path: string, count: number): Promise<string[]> {
+  return invoke<string[]>("editor_filmstrip", { path, count });
+}
+
+export interface PreviewFrames {
+  frames: string[];
+  interval: number;
+}
+
+export function editorPreviewFrames(path: string): Promise<PreviewFrames> {
+  return invoke<PreviewFrames>("editor_preview_frames", { path });
+}
+
+export interface ExportRange {
+  start: number;
+  end: number;
+}
+
+export function editorExport(
+  path: string,
+  segments: ExportRange[],
+  mode: "precise",
+  audioTrack: number | null,
+): Promise<string> {
+  return invoke<string>("editor_export", { path, segments, mode, audioTrack });
+}
+
+export function editorCancelExport(): Promise<void> {
+  return invoke<void>("editor_cancel_export");
+}
+
 /** Audio-track switching and embedded subtitles, through Rust and the bundled FFmpeg. */
 export const desktopTracks: TrackApi = {
   selectAudioTrack: (path, index) => invoke<AudioChoice>("select_audio_track", { path, index }),

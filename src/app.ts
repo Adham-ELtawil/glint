@@ -25,6 +25,8 @@ import { StarCard } from "./ui/star-card";
 import { TagDialog } from "./ui/tag-dialog";
 import { UpdateToast } from "./ui/update-toast";
 import { PlayerView, type ViewActions } from "./ui/view";
+import { EditorController } from "./editor/controller";
+import { EditorView } from "./editor/view";
 import { StarPromptController } from "./star/controller";
 import { STAR_URL } from "./star/schedule";
 import { UpdateController } from "./update/controller";
@@ -59,13 +61,26 @@ export async function start(root: HTMLElement): Promise<void> {
   // cannot be a const. It is assigned exactly once, just below.
   // eslint-disable-next-line prefer-const
   let player!: PlayerController;
+  // eslint-disable-next-line prefer-const
+  let editor!: EditorController;
   let syncingChrome = false;
+
+  /** Edits block only an in-flight export; everything else leaves first. */
+  function leaveEditMode(): boolean {
+    if (!editor.isEditing) return true;
+    if (!editor.requestLeave()) return false;
+    view.setEditMode(false);
+    return true;
+  }
 
   const actions: ViewActions = {
     openVideo: () => void openVideo(),
     openSubtitle: () => void openSubtitle(),
     quit: () => void quit(),
-    togglePlay: () => player.togglePlay(),
+    togglePlay: () => {
+      if (editor.isEditing) editor.togglePlay();
+      else player.togglePlay();
+    },
     seekRatio: (ratio) => player.seekRatio(ratio),
     setVolume: (volume) => player.setVolume(volume),
     toggleMute: () => player.toggleMute(),
@@ -113,6 +128,11 @@ export async function start(root: HTMLElement): Promise<void> {
       if (playing) editTags(playing.path, playing.filename);
     },
     canEditTags: () => playing != null,
+    enterEdit: () => enterEditMode(),
+    leaveEdit: () => void leaveEditMode(),
+    editTool: (tool) => editor.setTool(tool),
+    editUndo: () => editor.undo(),
+    editRedo: () => editor.redo(),
   };
 
   const homeActions: HomeActions = {
@@ -207,6 +227,28 @@ export async function start(root: HTMLElement): Promise<void> {
     },
   );
 
+  const editorView = new EditorView({
+    onBack: () => void leaveEditMode(),
+    onTool: (tool) => editor.setTool(tool),
+    onUndo: () => editor.undo(),
+    onRedo: () => editor.redo(),
+    onSeek: (time, done) => editor.seek(time, done),
+    onSelectPiece: (time) => editor.selectPiece(time),
+    onHandle: (which, time, done) => editor.handle(which, time, done),
+    onCancelHandle: (which) => editor.cancelHandleDrag(which),
+    onTransport: (action) => editor.transport(action),
+    onExport: (mode) => void editor.startExport(mode),
+    onCancelExport: () => void editor.cancelExport(),
+    onPlaySaved: (path) => void openPaths([path]),
+  });
+  view.attachEditor(editorView);
+  editor = new EditorController({
+    player,
+    view: editorView,
+    isNative: native,
+    onState: (state) => view.render(state),
+  });
+
   const home = new HomeView(homeActions, thumbs, native ? desktop.homePreviewUrl : undefined);
   view.stage.append(home.root);
   const tagDialog = new TagDialog(root);
@@ -288,8 +330,18 @@ export async function start(root: HTMLElement): Promise<void> {
     );
   }
 
+  function enterEditMode(): void {
+    const state = player.getState();
+    const id = player.currentId();
+    if (!id || !playing || !editor.canEnter(state)) return;
+    void editor.enter(id, playing.path, playing.filename, state).then((entered) => {
+      if (entered) view.setEditMode(true);
+    });
+  }
+
   function showHome(): void {
     if (home.visible) return;
+    if (!leaveEditMode()) return;
     const state = player.getState();
     if (state.fullscreen) player.setFullscreen(false);
     if (player.currentId()) player.suspend();
@@ -429,6 +481,7 @@ export async function start(root: HTMLElement): Promise<void> {
 
   /** Every way of starting a video ends here, so the home screen gets out of the way. */
   async function playMedia(opened: OpenedMedia): Promise<void> {
+    if (!leaveEditMode()) return;
     showPlayer();
     await player.open(opened);
     const source = opened.source;
@@ -526,6 +579,7 @@ export async function start(root: HTMLElement): Promise<void> {
   }
 
   function onShortcut(action: ShortcutAction): void {
+    if (editor.isEditing && editor.handleShortcut(action)) return;
     player.handleShortcut(action);
   }
 

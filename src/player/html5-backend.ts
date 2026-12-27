@@ -68,6 +68,7 @@ export class Html5Backend implements PlaybackBackend {
       errorDetail: null,
       width: 0,
       height: 0,
+      seeking: false,
     };
     this.emit();
 
@@ -192,6 +193,7 @@ export class Html5Backend implements PlaybackBackend {
       return;
     }
     this.snapshot.currentTime = next;
+    this.snapshot.seeking = this.video.seeking;
     if (targetIsEnd) {
       this.suppressEnd = false;
       this.markEnded();
@@ -251,6 +253,7 @@ export class Html5Backend implements PlaybackBackend {
   }
 
   getSnapshot(): PlaybackSnapshot {
+    this.snapshot.seeking = this.video.seeking;
     return this.snapshot;
   }
 
@@ -300,7 +303,11 @@ export class Html5Backend implements PlaybackBackend {
     video.addEventListener("ended", () => {
       this.markEnded();
     });
+    video.addEventListener("seeking", () => {
+      this.snapshot.seeking = true;
+    });
     video.addEventListener("seeked", () => {
+      this.snapshot.seeking = false;
       this.clearBuffering();
       this.noteSeekLanded();
       if (this.finishIfEnded()) return;

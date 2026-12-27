@@ -13,6 +13,7 @@ import {
 } from "../player/equalizer";
 import { languageCode, languageName } from "../player/tracks";
 import { SeekPreview } from "../player/seek-preview";
+import { EditorView, type EditTool } from "../editor/view";
 import { formatPair, formatTime } from "../player/time";
 import { APP_VERSION } from "../version";
 import { brandMark, brandMarkLarge, icon, playPauseIcon, type IconName } from "./icons";
@@ -57,6 +58,14 @@ export interface ViewActions {
   starOnGitHub(): void;
   /** Open the tag editor for the video that is playing. */
   editTags?(): void;
+  /** Enter Edit mode (E or the Edit button); ignored unless a video is open. */
+  enterEdit(): void;
+  /** Leave Edit mode back to normal playback. */
+  leaveEdit(): void;
+  /** Trim, Split or Delete part on the filmstrip timeline. */
+  editTool(tool: EditTool): void;
+  editUndo(): void;
+  editRedo(): void;
   /** Whether that video can carry tags (it has a path on disk). */
   canEditTags?(): boolean;
 }
@@ -172,6 +181,11 @@ export class PlayerView {
   stage!: HTMLElement;
   private homeActive = false;
   private homeScanning = false;
+  private editing = false;
+  editorView: EditorView | null = null;
+  private editBtn!: HTMLButtonElement;
+  private editLayoutObserver: ResizeObserver | null = null;
+  private readonly editLayoutResize = (): void => this.measureEditLayout();
   /** The pointer is over the top bar, which keeps it (and the controls) up. */
   private menubarHover = false;
   private menuButtons: Record<MenuName, HTMLButtonElement> = {
@@ -272,6 +286,16 @@ export class PlayerView {
       "aria-valuetext",
       state.muted ? "Muted" : `${Math.round(state.volume * 100)} percent`,
     );
+
+    const editable =
+      !this.homeActive &&
+      this.nativeDrag &&
+      state.phase === "ready" &&
+      Number.isFinite(state.duration) &&
+      state.duration > 0;
+    this.editBtn.disabled = !editable;
+    this.editBtn.classList.toggle("is-on", this.editing);
+    this.editBtn.setAttribute("aria-pressed", this.editing ? "true" : "false");
 
     this.captionsBtn.classList.toggle("is-on", state.captionsOn);
     this.captionsBtn.setAttribute("aria-pressed", state.captionsOn ? "true" : "false");
@@ -473,6 +497,97 @@ export class PlayerView {
 
   isHomeActive(): boolean {
     return this.homeActive;
+  }
+
+  /** Hosts the Edit mode header and panel inside the player. */
+  attachEditor(editor: EditorView): void {
+    this.editorView = editor;
+    this.player.prepend(editor.header);
+    this.player.append(editor.panel, editor.stageTime);
+    // The drag preview picture covers the video inside its fitted slot.
+    if (editor.previewOverlay.parentElement !== this.videoSlot) {
+      this.videoSlot.append(editor.previewOverlay);
+    }
+    if (this.editing) {
+      editor.header.hidden = false;
+      editor.panel.hidden = false;
+      editor.stageTime.hidden = false;
+      this.startEditLayoutSync();
+    }
+  }
+
+  get isEditing(): boolean {
+    return this.editing;
+  }
+
+  /**
+   * Swaps the seek bar and bottom controls for the Edit UI. In Edit the
+   * video slot is fitted between the Edit header and panel (see
+   * `measureEditLayout`); the menu bar stays where it is.
+   */
+  setEditMode(on: boolean): void {
+    if (this.editing === on) return;
+    this.editing = on;
+    this.root.classList.toggle("is-editing", on);
+    this.player.classList.toggle("is-editing", on);
+    if (this.editorView) {
+      this.editorView.header.hidden = !on;
+      this.editorView.panel.hidden = !on;
+      this.editorView.stageTime.hidden = !on;
+    }
+    if (on) {
+      this.startEditLayoutSync();
+      this.closeMenus();
+      this.closeSettings();
+      this.context.hidden = true;
+      this.preview.cancel();
+      this.hideTooltip();
+    } else {
+      this.stopEditLayoutSync();
+      this.editorView?.hideDragPreview();
+      this.editorView?.setProgress(false, 0);
+      this.closeMenus();
+      this.closeSettings();
+      this.context.hidden = true;
+    }
+    this.wakeControls();
+  }
+
+  /**
+   * Measures the Edit header and panel and exposes their heights on the
+   * player, where the `.player.is-editing .video-slot` rule reads them.
+   * Called only when entering Edit and from resize/observer callbacks, so
+   * there is no per-frame layout work. The panel height is measured, never
+   * assumed: it changes with window width, notices and panel content.
+   */
+  private measureEditLayout(): void {
+    if (!this.editing || !this.editorView) return;
+    const { header, panel } = this.editorView;
+    if (header.hidden || panel.hidden) return;
+    const headerHeight = header.getBoundingClientRect().height || header.offsetHeight;
+    const panelHeight = panel.getBoundingClientRect().height || panel.offsetHeight;
+    this.player.style.setProperty("--edit-header-height", `${headerHeight}px`);
+    this.player.style.setProperty("--edit-panel-height", `${panelHeight}px`);
+  }
+
+  private startEditLayoutSync(): void {
+    this.measureEditLayout();
+    window.addEventListener("resize", this.editLayoutResize);
+    if (typeof ResizeObserver === "undefined" || !this.editorView) return;
+    this.editLayoutObserver?.disconnect();
+    const observer = new ResizeObserver(() => this.measureEditLayout());
+    observer.observe(this.editorView.header);
+    observer.observe(this.editorView.panel);
+    this.editLayoutObserver = observer;
+  }
+
+  /** Stops measuring and clears the variables so they cannot affect the normal player. */
+  private stopEditLayoutSync(): void {
+    this.editLayoutObserver?.disconnect();
+    this.editLayoutObserver = null;
+    window.removeEventListener("resize", this.editLayoutResize);
+    this.player.style.removeProperty("--edit-header-height");
+    this.player.style.removeProperty("--edit-panel-height");
   }
 
   setDragHover(on: boolean): void {
@@ -690,6 +805,9 @@ export class PlayerView {
 
     this.captionsBtn = iconButton("captions", "Captions (c)");
     this.captionsBtn.setAttribute("aria-pressed", "false");
+    this.editBtn = iconButton("scissors", "Edit (E)");
+    this.editBtn.classList.add("optional-control");
+    this.editBtn.addEventListener("click", () => this.actions.enterEdit());
     const settingsBtn = iconButton("settings", "Settings");
     settingsBtn.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -699,7 +817,13 @@ export class PlayerView {
     this.theaterBtn.classList.add("optional-control");
     this.fullscreenBtn = iconButton("fullscreen", "Fullscreen (f)");
     const cluster = el("div", "control-cluster");
-    cluster.append(this.captionsBtn, settingsBtn, this.theaterBtn, this.fullscreenBtn);
+    cluster.append(
+      this.captionsBtn,
+      this.editBtn,
+      settingsBtn,
+      this.theaterBtn,
+      this.fullscreenBtn,
+    );
     right.append(cluster);
     bar.append(left, right);
     this.controls.append(this.progress, bar);
@@ -821,7 +945,8 @@ export class PlayerView {
     window.addEventListener("mouseup", (event) => {
       if (event.button !== 3 || this.homeActive) return;
       event.preventDefault();
-      this.actions.goHome();
+      if (this.editing) this.actions.leaveEdit();
+      else this.actions.goHome();
     });
     window.addEventListener("dragover", (event) => {
       if (this.nativeDrag) return;
@@ -924,6 +1049,12 @@ export class PlayerView {
       }
       return;
     }
+    if (!this.editing && isEditEntry(event)) {
+      event.preventDefault();
+      this.actions.enterEdit();
+      return;
+    }
+    if (this.editing && this.onEditKey(event)) return;
     if (isHomeKey(event) && !this.isOverlayOpen()) {
       event.preventDefault();
       this.actions.goHome();
@@ -967,6 +1098,78 @@ export class PlayerView {
       this.preview.hold();
     }
     this.actions.shortcut(action);
+  }
+
+  /**
+   * Keys while editing: Esc/Back leave (E never toggles), T/S/Delete edit,
+   * Ctrl+Z/Y undo and redo. Seeks, volume, mute, fullscreen and captions fall
+   * through to the normal shortcuts. True when the key is consumed.
+   */
+  private onEditKey(event: KeyboardEvent): boolean {
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (this.isOverlayOpen()) {
+        this.closeMenus();
+        this.closeSettings();
+        this.context.hidden = true;
+        return true;
+      }
+      this.actions.leaveEdit();
+      return true;
+    }
+    if (plain && event.key === "Backspace") {
+      event.preventDefault();
+      this.actions.leaveEdit();
+      return true;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      const key = event.key.toLowerCase();
+      if (key === "z") {
+        event.preventDefault();
+        this.actions.editUndo();
+        return true;
+      }
+      if (key === "y") {
+        event.preventDefault();
+        this.actions.editRedo();
+        return true;
+      }
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.shiftKey) {
+      if (event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        this.actions.editRedo();
+        return true;
+      }
+    }
+    if (!plain) return false;
+    // Handle arrows nudge the grip themselves; the global seek stays out.
+    if (
+      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+      event.target instanceof Node &&
+      targetBelongs(event.target, ".edit-handle")
+    ) {
+      return true;
+    }
+    const key = event.key.toLowerCase();
+    if (key === "e") return true;
+    if (key === "t" && !event.shiftKey) {
+      event.preventDefault();
+      this.actions.editTool("trim");
+      return true;
+    }
+    if (key === "s" && !event.shiftKey) {
+      event.preventDefault();
+      this.actions.editTool("split");
+      return true;
+    }
+    if (event.key === "Delete" && !event.shiftKey) {
+      event.preventDefault();
+      this.actions.editTool("delete");
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -1211,6 +1414,12 @@ export class PlayerView {
           "M",
           run(() => this.actions.toggleMute()),
           this.homeActive,
+        ),
+        menuItem(
+          "Edit video",
+          "E",
+          run(() => this.actions.enterEdit()),
+          this.homeActive || this.editing || !editableState(state),
         ),
       );
     } else if (this.menuName === "view") {
@@ -1561,6 +1770,12 @@ export class PlayerView {
         "F",
         run(() => this.actions.toggleFullscreen()),
       ),
+      menuItem(
+        "Edit video",
+        "E",
+        run(() => this.actions.enterEdit()),
+        this.editing || !editableState(state),
+      ),
       separator(),
       ...(this.actions.editTags
         ? [
@@ -1635,6 +1850,23 @@ export class PlayerView {
   private floatingMenubar(): boolean {
     return Boolean(this.state?.theater) && !this.state?.fullscreen && !this.homeActive;
   }
+}
+
+/** Edit mode needs a loaded video with a real duration, never Home. */
+function editableState(state: PlayerState | null | undefined): boolean {
+  if (!state || state.phase !== "ready") return false;
+  return Number.isFinite(state.duration) && state.duration > 0;
+}
+
+/** E (no modifiers) opens Edit mode, never while typing or on Home. */
+function isEditEntry(event: KeyboardEvent): boolean {
+  return (
+    (event.key === "e" || event.key === "E") &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey
+  );
 }
 
 /** Backspace goes back to the home screen, like Back in a browser. */
@@ -1718,7 +1950,8 @@ function menuChanged(previous: PlayerState | null, state: PlayerState): boolean 
     previous.hasNext !== state.hasNext ||
     previous.muted !== state.muted ||
     previous.theater !== state.theater ||
-    previous.fullscreen !== state.fullscreen
+    previous.fullscreen !== state.fullscreen ||
+    previous.phase !== state.phase
   );
 }
 
